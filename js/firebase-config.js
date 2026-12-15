@@ -35,7 +35,7 @@ export function getRuntimeConfig() {
     coachingNameEn: 'Brilliant Academic Private & Coaching Center',
     coachingAddress: 'বাংলাদেশ',
     coachingPhone: '01700000000',
-    gasWebAppUrl: '',
+    gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbx4M3ERVCNbF9ynrDg32X9VlLpVt7GXgOVE9-EWpveUyBwjyRDU2_VEO6KS6_Ssmbw9/exec',
     gasClientToken: '',
     autoSmsOnAdmission: true,
     autoSmsOnPayment: false,
