@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; padding: 14px; background: #f8fafc; color: #1e293b; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .group { margin-bottom: 11px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input, select {
+      width: 100%; box-sizing: border-box; padding: 8px 10px;
+      border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; background: #fff;
+    }
+    input[readonly] { background: #eef2f7; font-weight: 700; color: #0f766e; }
+    button {
+      width: 100%; padding: 10px; background: #0f766e; color: #fff;
+      border: none; border-radius: 6px; font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    #msg { margin-top: 10px; font-size: 13px; font-weight: 600; line-height: 1.45; }
+    #qrLinkWrap { margin-top: 6px; font-size: 13px; }
+    #qrLinkWrap a { color: #1d4ed8; font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="group">
+    <label>শিক্ষার্থীর নাম *</label>
+    <input type="text" id="studentName" placeholder="যেমন: রাকিব হাসান" required>
+  </div>
+
+  <div class="row">
+    <div class="group">
+      <label>শ্রেণি / ব্যাচ *</label>
+      <select id="studentClass" onchange="syncFeePreview()">
+        <option value="৬ষ্ঠ">৬ষ্ঠ শ্রেণি</option>
+        <option value="৭ম">৭ম শ্রেণি</option>
+        <option value="৮ম">৮ম শ্রেণি</option>
+        <option value="৯ম">৯ম শ্রেণি</option>
+        <option value="১০ম">১০ম শ্রেণি</option>
+        <option value="পরীক্ষার্থী">পরীক্ষার্থী ব্যাচ</option>
+      </select>
+    </div>
+    <div class="group">
+      <label>বিভাগ *</label>
+      <select id="studentGroup" onchange="syncFeePreview()">
+        <option value="সাধারণ">সাধারণ (প্রযোজ্য নয়)</option>
+        <option value="বিজ্ঞান">বিজ্ঞান</option>
+        <option value="মানবিক">মানবিক</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="group">
+      <label>মাসিক বেতন (স্বয়ংক্রিয়)</label>
+      <input type="text" id="monthlyFeeDisplay" readonly value="350 ৳">
+    </div>
+    <div class="group">
+      <label>ভর্তির তারিখ</label>
+      <input type="date" id="admissionDate">
+    </div>
+  </div>
+
+  <div class="group">
+    <label>অভিভাবকের নাম</label>
+    <input type="text" id="guardianName" placeholder="যেমন: করিম উদ্দিন">
+  </div>
+
+  <div class="group">
+    <label>অভিভাবকের মোবাইল নম্বর (SMS যাবে) *</label>
+    <input type="text" id="guardianPhone" placeholder="যেমন: 017XXXXXXXX" required>
+  </div>
+
+  <div class="group">
+    <label>মন্তব্য (Notes)</label>
+    <input type="text" id="notes" placeholder="ঐচ্ছিক">
+  </div>
+
+  <button id="submitBtn" onclick="submitForm()">ভর্তি সম্পন্ন করুন ও SMS পাঠান</button>
+  <div id="msg"></div>
+  <div id="qrLinkWrap"></div>
+
+  <script>
+    const FEE_MAP = {
+      '৬ষ্ঠ': { 'সাধারণ': 350 },
+      '৭ম': { 'সাধারণ': 400 },
+      '৮ম': { 'সাধারণ': 400 },
+      '৯ম': { 'বিজ্ঞান': 500, 'মানবিক': 450 },
+      '১০ম': { 'বিজ্ঞান': 550, 'মানবিক': 500 },
+      'পরীক্ষার্থী': { 'বিজ্ঞান': 600, 'মানবিক': 550 }
+    };
+
+    document.getElementById('admissionDate').valueAsDate = new Date();
+
+    function syncFeePreview() {
+      const cls = document.getElementById('studentClass').value;
+      const grpSelect = document.getElementById('studentGroup');
+      const needsGroup = cls === '৯ম' || cls === '১০ম' || cls === 'পরীক্ষার্থী';
+
+      if (!needsGroup) {
+        grpSelect.value = 'সাধারণ';
+        grpSelect.disabled = true;
+      } else {
+        if (grpSelect.value === 'সাধারণ') grpSelect.value = 'বিজ্ঞান';
+        grpSelect.disabled = false;
+      }
+
+      const fee = (FEE_MAP[cls] && FEE_MAP[cls][grpSelect.value]) || 0;
+      document.getElementById('monthlyFeeDisplay').value = fee + ' ৳';
+    }
+
+    syncFeePreview();
+
+    function submitForm() {
+      const btn = document.getElementById('submitBtn');
+      const msg = document.getElementById('msg');
+      const qrWrap = document.getElementById('qrLinkWrap');
+      const admDateVal = document.getElementById('admissionDate').value;
+      const parsedYear = admDateVal ? Number(admDateVal.split('-')[0]) : new Date().getFullYear();
+
+      const data = {
+        studentName: document.getElementById('studentName').value,
+        studentClass: document.getElementById('studentClass').value,
+        studentGroup: document.getElementById('studentGroup').value,
+        guardianName: document.getElementById('guardianName').value,
+        guardianPhone: document.getElementById('guardianPhone').value,
+        admissionDate: admDateVal,
+        notes: document.getElementById('notes').value,
+        year: parsedYear
+      };
+
+      if (!data.studentName.trim() || !data.guardianPhone.trim()) {
+        msg.style.color = '#dc2626';
+        msg.textContent = 'শিক্ষার্থীর নাম এবং অভিভাবকের মোবাইল নম্বর দিন।';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'প্রসেস হচ্ছে...';
+      msg.textContent = '';
+      qrWrap.innerHTML = '';
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          btn.disabled = false;
+          btn.textContent = 'ভর্তি সম্পন্ন করুন ও SMS পাঠান';
+          if (res.success) {
+            msg.style.color = '#0f766e';
+            msg.textContent = res.message;
+            if (res.qrUrl) {
+              qrWrap.innerHTML = '<a href="' + res.qrUrl + '" target="_blank" rel="noopener">📎 শিক্ষার্থীর QR কোড দেখুন (' + res.studentId + ')</a>';
+            }
+            document.getElementById('studentName').value = '';
+            document.getElementById('guardianName').value = '';
+            document.getElementById('guardianPhone').value = '';
+            document.getElementById('notes').value = '';
+          } else {
+            msg.style.color = '#dc2626';
+            msg.textContent = res.message;
+          }
+        })
+        .withFailureHandler(function(err) {
+          btn.disabled = false;
+          btn.textContent = 'ভর্তি সম্পন্ন করুন ও SMS পাঠান';
+          msg.style.color = '#dc2626';
+          msg.textContent = 'ত্রুটি: ' + err.message;
+        })
+        .addStudentWithConfirmation(data);
+    }
+  </script>
+</body>
+</html>

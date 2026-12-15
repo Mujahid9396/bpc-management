@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only authenticated coaching center staff/admins can access records.
+    // Optionally restrict further by custom claim or admin email list:
+    // function isAdmin() {
+    //   return request.auth != null && request.auth.token.email in ['admin@yourcoaching.com'];
+    // }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    match /students/{studentId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /attendance/{attendanceId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /fee_ledgers/{ledgerId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /payments/{paymentId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /counters/{counterId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /sms_logs/{logId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /settings/{docId} {
+      allow read, write: if isSignedIn();
+    }
+  }
+}

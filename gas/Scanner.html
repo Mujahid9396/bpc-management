@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 14px; text-align: center; background: #f8fafc; color: #0f172a; }
+    #reader { max-width: 360px; margin: 0 auto 12px; }
+    #res { font-weight: bold; margin-top: 10px; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <h3>QR কোড স্ক্যান করে হাজিরা (P)</h3>
+  <div id="reader"></div>
+  <div id="res" style="color:#0f766e;">ক্যামেরা চালু হচ্ছে...</div>
+
+  <script>
+    let busy = false;
+    const scannedToday = new Set();
+
+    function playBeep(isSuccess) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = isSuccess ? 950 : 320;
+        gain.gain.value = 0.25;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(function() {
+          osc.stop();
+          ctx.close();
+        }, isSuccess ? 160 : 320);
+      } catch (e) {}
+    }
+
+    function normalizeScanKey(raw) {
+      const s = String(raw || '').trim();
+      try {
+        const obj = JSON.parse(s);
+        if (obj && obj.id) return String(obj.id).trim().toUpperCase();
+      } catch (e) {}
+      const m = s.match(/(?:STD|CC)-\d{4}-\d+/i);
+      return m ? m[0].toUpperCase() : s;
+    }
+
+    function getLocalDateKey() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function onScanSuccess(decodedText) {
+      if (busy) return;
+      const clean = String(decodedText || '').trim();
+      if (!clean) return;
+
+      const todayKey = getLocalDateKey() + '_' + normalizeScanKey(clean);
+      if (scannedToday.has(todayKey)) {
+        playBeep(false);
+        const el = document.getElementById('res');
+        el.style.color = '#dc2626';
+        el.textContent = 'এই QR আজ ইতিমধ্যে স্ক্যান হয়েছে!';
+        return;
+      }
+
+      busy = true;
+      const el = document.getElementById('res');
+      el.style.color = '#334155';
+      el.textContent = 'যাচাই হচ্ছে...';
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          const ok = res && res.ok;
+          const text = res && res.msg ? res.msg : String(res);
+          playBeep(ok);
+          el.style.color = ok ? '#15803d' : '#dc2626';
+          el.textContent = text;
+          if (ok || text.indexOf('ইতিমধ্যে') !== -1) {
+            scannedToday.add(todayKey);
+          }
+          setTimeout(function() { busy = false; }, 1200);
+        })
+        .withFailureHandler(function(err) {
+          playBeep(false);
+          el.style.color = '#dc2626';
+          el.textContent = err.message;
+          busy = false;
+        })
+        .markPresentInCurrentMonth(clean);
+    }
+
+    new Html5QrcodeScanner("reader", { fps: 10, qrbox: 220 }).render(onScanSuccess);
+  </script>
+</body>
+</html>

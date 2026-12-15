@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>কোচিং সেন্টার ম্যানেজমেন্ট সিস্টেম</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+
+  <!-- Client-side QR Generation, QR Scanner & PDF Receipt Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/davidshimjs-qrcodejs@0.0.2/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1 class="brand-title" id="header-coaching-name">ব্রিলিয়ান্ট প্রাইভেট সেন্টার</h1>
+      <div class="brand-sub">ভর্তি • QR হাজিরা • মাসিক বেতন ও বকেয়া • অটো PDF রিসিট • BulkSMSBD • Sheets/Drive সিঙ্ক</div>
+    </div>
+    <div class="header-actions">
+      <span class="mode-pill" id="connection-mode-pill">মোড: লোড হচ্ছে...</span>
+      <span class="mode-pill hidden" id="auth-user-pill"></span>
+      <button class="btn btn-outline btn-sm hidden" id="btn-logout">লগআউট</button>
+    </div>
+  </header>
+
+  <!-- Auth Banner when Firebase requires Login -->
+  <section class="container hidden" id="auth-gate-section">
+    <div class="card" style="max-width:440px;margin:40px auto;">
+      <h2 class="card-title">অ্যাডমিন / স্টাফ লগইন (Firebase Auth)</h2>
+      <form id="login-form" class="form-grid" style="grid-template-columns:1fr;">
+        <div class="form-group">
+          <label for="login-email">ইমেইল</label>
+          <input type="email" id="login-email" required placeholder="admin@coaching.com" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">পাসওয়ার্ড</label>
+          <input type="password" id="login-password" required placeholder="••••••••" />
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">লগইন করুন</button>
+          <button type="button" class="btn btn-outline" id="btn-switch-demo">ডেমো মোডে দেখুন</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <div id="main-app-shell">
+    <nav class="nav-tabs" aria-label="প্রধান মেনু">
+      <button class="tab-btn active" data-tab="dashboard">ড্যাশবোর্ড</button>
+      <button class="tab-btn" data-tab="admission">ভর্তি ও শিক্ষার্থী</button>
+      <button class="tab-btn" data-tab="attendance">QR হাজিরা</button>
+      <button class="tab-btn" data-tab="fees">বেতন ও রিসিট</button>
+      <button class="tab-btn" data-tab="monthly-sms">মাসিক হাজিরা SMS</button>
+      <button class="tab-btn" data-tab="settings">সেটিংস (Firebase &amp; GAS)</button>
+    </nav>
+
+    <main class="container">
+      <!-- 1. DASHBOARD -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <div class="grid-stats">
+          <div class="stat-card">
+            <div class="stat-label">মোট সক্রিয় শিক্ষার্থী</div>
+            <div class="stat-value" id="stat-total-students">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">আজকের উপস্থিতি</div>
+            <div class="stat-value" id="stat-today-present">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">চলতি মাসে আদায়</div>
+            <div class="stat-value" id="stat-month-collected">0 ৳</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">চলতি মাসের বকেয়া</div>
+            <div class="stat-value" id="stat-month-due">0 ৳</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">নির্ধারিত মাসিক বেতনের হার</h2>
+          <div class="fee-chip-grid">
+            <div class="fee-chip"><span>৬ষ্ঠ শ্রেণি</span><strong>৩৫০ ৳</strong></div>
+            <div class="fee-chip"><span>৭ম শ্রেণি</span><strong>৪০০ ৳</strong></div>
+            <div class="fee-chip"><span>৮ম শ্রেণি</span><strong>৪০০ ৳</strong></div>
+            <div class="fee-chip"><span>৯ম শ্রেণি (বিজ্ঞান)</span><strong>৫০০ ৳</strong></div>
+            <div class="fee-chip"><span>৯ম শ্রেণি (মানবিক)</span><strong>৪৫০ ৳</strong></div>
+            <div class="fee-chip"><span>১০ম শ্রেণি (বিজ্ঞান)</span><strong>৫৫০ ৳</strong></div>
+            <div class="fee-chip"><span>১০ম শ্রেণি (মানবিক)</span><strong>৫০০ ৳</strong></div>
+            <div class="fee-chip"><span>পরীক্ষার্থী (বিজ্ঞান)</span><strong>৬০০ ৳</strong></div>
+            <div class="fee-chip"><span>পরীক্ষার্থী (মানবিক)</span><strong>৫৫০ ৳</strong></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">সাম্প্রতিক SMS লগ</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>সময়</th>
+                  <th>ধরন</th>
+                  <th>নম্বর</th>
+                  <th>স্ট্যাটাস</th>
+                  <th>মেসেজ</th>
+                </tr>
+              </thead>
+              <tbody id="sms-log-tbody">
+                <tr><td colspan="5">কোনো SMS লগ নেই।</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. ADMISSION & STUDENTS -->
+      <section class="tab-panel" id="tab-admission">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title">নতুন শিক্ষার্থী ভর্তি ফরম</h2>
+            <form id="admission-form">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="adm-name">শিক্ষার্থীর নাম *</label>
+                  <input type="text" id="adm-name" required placeholder="যেমন: মো. রাফি আহমেদ" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-guardian">অভিভাবকের নাম *</label>
+                  <input type="text" id="adm-guardian" required placeholder="যেমন: মো. করিম আহমেদ" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-phone">অভিভাবকের মোবাইল নম্বর *</label>
+                  <input type="tel" id="adm-phone" required placeholder="017XXXXXXXX" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-class">শ্রেণি / ব্যাচ *</label>
+                  <select id="adm-class" required>
+                    <option value="৬ষ্ঠ">৬ষ্ঠ শ্রেণি</option>
+                    <option value="৭ম">৭ম শ্রেণি</option>
+                    <option value="৮ম">৮ম শ্রেণি</option>
+                    <option value="৯ম">৯ম শ্রেণি</option>
+                    <option value="১০ম">১০ম শ্রেণি</option>
+                    <option value="পরীক্ষার্থী">পরীক্ষার্থী ব্যাচ</option>
+                  </select>
+                </div>
+                <div class="form-group" id="adm-group-wrap">
+                  <label for="adm-group">বিভাগ (৯ম/১০ম/পরীক্ষার্থী)</label>
+                  <select id="adm-group">
+                    <option value="সাধারণ">সাধারণ (প্রযোজ্য নয়)</option>
+                    <option value="বিজ্ঞান">বিজ্ঞান</option>
+                    <option value="মানবিক">মানবিক</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="adm-monthly-fee">মাসিক বেতন (স্বয়ংক্রিয়)</label>
+                  <input type="text" id="adm-monthly-fee" readonly value="350 ৳" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-batch">ব্যাচ সময়</label>
+                  <input type="text" id="adm-batch" value="সকাল ব্যাচ" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-date">ভর্তির তারিখ</label>
+                  <input type="date" id="adm-date" />
+                </div>
+                <div class="form-group">
+                  <label for="adm-fee">ভর্তি ফি (ঐচ্ছিক ৳)</label>
+                  <input type="number" id="adm-fee" min="0" value="0" />
+                </div>
+                <div class="form-group full">
+                  <label for="adm-notes">মন্তব্য / ঠিকানা</label>
+                  <input type="text" id="adm-notes" placeholder="ঐচ্ছিক নোট" />
+                </div>
+                <div class="form-group full">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="adm-send-sms" checked />
+                    ভর্তি সম্পন্ন হলেই BulkSMSBD দিয়ে অভিভাবককে তাৎক্ষণিক কনফার্মেশন SMS পাঠান
+                  </label>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">ভর্তি সাবমিট ও QR কার্ড তৈরি করুন</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">সর্বশেষ শিক্ষার্থীর QR আইডি কার্ড</h2>
+            <div id="latest-id-card-host">
+              <p style="color:var(--muted);">ভর্তি ফরম সাবমিট করলে অথবা তালিকা থেকে "QR কার্ড" ক্লিক করলে এখানে আইডি কার্ড দেখা যাবে।</p>
+            </div>
+            <div class="btn-row hidden" id="id-card-actions">
+              <button type="button" class="btn btn-success" id="btn-download-id-card">PNG ডাউনলোড</button>
+              <button type="button" class="btn btn-outline" id="btn-print-id-card">প্রিন্ট করুন</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>শিক্ষার্থী তালিকা</span>
+            <input type="search" id="student-search-input" placeholder="নাম, আইডি বা ফোন দিয়ে খুঁজুন..." style="max-width:280px;" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>আইডি</th>
+                  <th>নাম</th>
+                  <th>শ্রেণি ও বিভাগ</th>
+                  <th>অভিভাবক ও ফোন</th>
+                  <th>মাসিক বেতন</th>
+                  <th>অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody id="students-tbody">
+                <tr><td colspan="6">কোনো শিক্ষার্থী পাওয়া যায়নি।</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. QR ATTENDANCE -->
+      <section class="tab-panel" id="tab-attendance">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title">QR কোড স্ক্যান করে হাজিরা</h2>
+            <div id="qr-reader"></div>
+            <div class="btn-row" style="justify-content:center;">
+              <button type="button" class="btn btn-primary" id="btn-start-scanner">ক্যামেরা স্ক্যানার চালু করুন</button>
+              <button type="button" class="btn btn-outline hidden" id="btn-stop-scanner">স্ক্যানার বন্ধ করুন</button>
+            </div>
+            <hr style="border:none;border-top:1px solid var(--border);margin:18px 0;" />
+            <form id="manual-attendance-form" class="form-grid" style="grid-template-columns:1fr auto;align-items:end;">
+              <div class="form-group">
+                <label for="manual-student-id">বিকল্প: শিক্ষার্থী আইডি বা QR টোকেন লিখুন</label>
+                <input type="text" id="manual-student-id" placeholder="যেমন: STD-2026-0601" />
+              </div>
+              <button type="submit" class="btn btn-success">হাজিরা দিন</button>
+            </form>
+            <div id="scan-feedback-banner" class="scan-result-banner hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>দৈনিক হাজিরা রেজিস্টার</span>
+              <input type="date" id="attendance-date-filter" style="max-width:170px;" />
+            </div>
+            <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-pull-sheet-attendance">Sheet / bpc-qr-scanner থেকে হাজিরা সিঙ্ক</button>
+              <a class="btn btn-outline btn-sm" href="https://mujahid9396.github.io/bpc-qr-scanner/" target="_blank" rel="noopener">bpc-qr-scanner খুলুন ↗</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>আইডি</th>
+                    <th>নাম</th>
+                    <th>শ্রেণি</th>
+                    <th>সময়</th>
+                  </tr>
+                </thead>
+                <tbody id="attendance-tbody">
+                  <tr><td colspan="4">আজ কোনো হাজিরা রেকর্ড হয়নি।</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. FEES & AUTO PDF RECEIPT -->
+      <section class="tab-panel" id="tab-fees">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title">বেতন সংগ্রহ (আংশিক পেমেন্টসহ)</h2>
+            <form id="fee-payment-form">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="fee-student-select">শিক্ষার্থী নির্বাচন *</label>
+                  <select id="fee-student-select" required></select>
+                </div>
+                <div class="form-group">
+                  <label for="fee-month-input">বেতনের মাস *</label>
+                  <input type="month" id="fee-month-input" required />
+                </div>
+                <div class="form-group">
+                  <label>নির্ধারিত মাসিক বেতন</label>
+                  <input type="text" id="fee-monthly-display" readonly value="0 ৳" />
+                </div>
+                <div class="form-group">
+                  <label>পূর্বে পরিশোধিত</label>
+                  <input type="text" id="fee-prev-paid-display" readonly value="0 ৳" />
+                </div>
+                <div class="form-group">
+                  <label>বর্তমান বকেয়া</label>
+                  <input type="text" id="fee-current-due-display" readonly value="0 ৳" />
+                </div>
+                <div class="form-group">
+                  <label for="fee-pay-now">এখন জমা দিচ্ছেন (৳) *</label>
+                  <input type="number" id="fee-pay-now" min="1" required placeholder="যেমন: 300" />
+                </div>
+                <div class="form-group">
+                  <label for="fee-method">পেমেন্ট মাধ্যম</label>
+                  <select id="fee-method">
+                    <option value="Cash">নগদ (Cash)</option>
+                    <option value="bKash">বিকাশ (bKash)</option>
+                    <option value="Nagad">নগদ (Nagad)</option>
+                    <option value="Bank">ব্যাংক</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="fee-note">নোট (ঐচ্ছিক)</label>
+                  <input type="text" id="fee-note" placeholder="যেমন: আংশিক কিস্তি" />
+                </div>
+                <div class="form-group full">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="fee-send-sms" />
+                    বেতন জমা হলেই অভিভাবককে BulkSMSBD-তে কনফার্মেশন SMS পাঠান
+                  </label>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary">বেতন জমা ও অটো PDF রিসিট তৈরি</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">সর্বশেষ PDF রিসিট প্রিভিউ</h2>
+            <div id="receipt-preview-host">
+              <p style="color:var(--muted);">পেমেন্ট সাবমিট করলে অটোমেটিক রিসিট নম্বরসহ PDF রিসিট তৈরি হবে এবং Drive ব্যাকআপ সেট থাকলে Google Drive-এ আপলোড হবে।</p>
+            </div>
+            <div class="btn-row hidden" id="receipt-actions">
+              <button type="button" class="btn btn-success" id="btn-redownload-receipt">আবার PDF ডাউনলোড</button>
+              <a class="btn btn-outline hidden" id="btn-open-drive-receipt" target="_blank" rel="noopener">Google Drive-এ দেখুন</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>মাসিক বেতন ও বকেয়া লেজার</span>
+            <input type="month" id="ledger-month-filter" style="max-width:170px;" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>আইডি</th>
+                  <th>শিক্ষার্থী</th>
+                  <th>শ্রেণি ও বিভাগ</th>
+                  <th>মাসিক বেতন</th>
+                  <th>পরিশোধিত</th>
+                  <th>বকেয়া</th>
+                  <th>অবস্থা</th>
+                  <th>অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody">
+                <tr><td colspan="8">কোনো তথ্য নেই।</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">সাম্প্রতিক রিসিটসমূহ</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>রিসিট নং</th>
+                  <th>তারিখ</th>
+                  <th>শিক্ষার্থী</th>
+                  <th>মাস</th>
+                  <th>জমা</th>
+                  <th>বকেয়া</th>
+                  <th>Drive ব্যাকআপ</th>
+                  <th>প্রিভিউ</th>
+                </tr>
+              </thead>
+              <tbody id="payments-tbody">
+                <tr><td colspan="8">কোনো পেমেন্ট রিসিট নেই।</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MONTH-END ATTENDANCE SMS -->
+      <section class="tab-panel" id="tab-monthly-sms">
+        <div class="card">
+          <h2 class="card-title">মাস শেষে অভিভাবকদের উপস্থিতি SMS</h2>
+          <p style="color:var(--muted);margin-top:0;">
+            Google Apps Script-এ টাইম-ট্রিগার সেট করলে প্রতি মাসের শেষ দিনে স্বয়ংক্রিয়ভাবে এই SMS যাবে। এছাড়া এখান থেকেও প্রিভিউ দেখে সাথে সাথে পাঠানো যাবে।
+          </p>
+          <div class="form-grid" style="max-width:650px;">
+            <div class="form-group">
+              <label for="sms-month-input">মাস নির্বাচন</label>
+              <input type="month" id="sms-month-input" />
+            </div>
+            <div class="form-group">
+              <label for="sms-total-days">মোট ক্লাস দিন (খালি রাখলে হাজিরা অনুযায়ী গণনা হবে)</label>
+              <input type="number" id="sms-total-days" min="1" max="31" placeholder="স্বয়ংক্রিয়" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline" id="btn-preview-monthly-sms">তালিকা রিফ্রেশ করুন</button>
+            <button type="button" class="btn btn-primary" id="btn-send-monthly-sms">সব অভিভাবককে মাসিক হাজিরা SMS পাঠান</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">মাসিক উপস্থিতির হিসাব</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>আইডি</th>
+                  <th>শিক্ষার্থী</th>
+                  <th>অভিভাবকের ফোন</th>
+                  <th>শ্রেণি</th>
+                  <th>উপস্থিত</th>
+                  <th>মোট ক্লাস</th>
+                  <th>অনুপস্থিত</th>
+                  <th>হার (%)</th>
+                </tr>
+              </thead>
+              <tbody id="monthly-summary-tbody">
+                <tr><td colspan="8">তথ্য লোড হচ্ছে...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card">
+          <h2 class="card-title">প্রতিষ্ঠান, Firebase ও Google Apps Script সেটিংস</h2>
+          <form id="settings-form">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="set-name-bn">কোচিং সেন্টারের নাম (বাংলা)</label>
+                <input type="text" id="set-name-bn" />
+              </div>
+              <div class="form-group">
+                <label for="set-name-en">Coaching Name (English)</label>
+                <input type="text" id="set-name-en" />
+              </div>
+              <div class="form-group">
+                <label for="set-address">ঠিকানা</label>
+                <input type="text" id="set-address" />
+              </div>
+              <div class="form-group">
+                <label for="set-phone">অফিস ফোন</label>
+                <input type="text" id="set-phone" />
+              </div>
+              <div class="form-group full">
+                <label for="set-gas-url">Google Apps Script Web App URL (BulkSMSBD + Sheets + Drive)</label>
+                <input type="url" id="set-gas-url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
+              </div>
+              <div class="form-group">
+                <label for="set-gas-token">GAS Client Secret Token (BulkSMSBD API Key নয়!)</label>
+                <input type="password" id="set-gas-token" placeholder="Apps Script-এর APP_CLIENT_TOKEN" />
+              </div>
+              <div class="form-group">
+                <label class="checkbox-row" style="margin-top:26px;">
+                  <input type="checkbox" id="set-demo-mode" />
+                  ডেমো মোড (Firebase ছাড়া LocalStorage-এ পরীক্ষা করুন)
+                </label>
+              </div>
+              <div class="form-group full">
+                <label for="set-fb-json">Firebase Web Config JSON (অথবা js/firebase-config.js-এ বসান)</label>
+                <textarea id="set-fb-json" rows="6" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+              </div>
+              <div class="form-group full">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="set-auto-sheet" checked />
+                  ভর্তি, হাজিরা ও পেমেন্ট Google Sheets-এ অটো সিঙ্ক করুন
+                </label>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="set-auto-drive" checked />
+                  PDF রিসিট Google Drive-এ অটো ব্যাকআপ করুন
+                </label>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary">সেটিংস সংরক্ষণ করুন</button>
+              <button type="button" class="btn btn-outline" id="btn-test-gas">GAS সংযোগ পরীক্ষা করুন</button>
+              <button type="button" class="btn btn-danger" id="btn-reset-demo">ডেমো ডেটা রিসেট করুন</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-box" id="toast-box"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

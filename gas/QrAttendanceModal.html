@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; padding: 14px; background: #f8fafc; color: #1e293b; }
+    .box { margin-bottom: 11px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; }
+    button { flex: 1; padding: 9px; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-p { background: #15803d; color: #fff; }
+    .btn-l { background: #ca8a04; color: #fff; }
+    .btn-cam { background: #1d4ed8; color: #fff; }
+    #camBox { width: 100%; margin: 8px 0; display: none; border-radius: 6px; overflow: hidden; }
+    #status { margin-top: 10px; font-size: 13px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <label>QR স্ক্যান ফলাফল বা Student_ID</label>
+    <input type="text" id="qrInput" placeholder="যেমন: STD-2026-0901 অথবা QR JSON" onkeydown="if(event.key==='Enter') markP()">
+  </div>
+  <div class="box">
+    <label>তারিখ (মাসের দিন, যেমন ছুটি L দেওয়ার জন্য)</label>
+    <input type="number" id="dayInput" min="1" max="31">
+  </div>
+  <div class="row">
+    <button class="btn-p" onclick="markP()">QR / ID স্ক্যান -> উপস্থিত (P)</button>
+    <button class="btn-l" onclick="markL()">ছুটি মার্ক করুন (L)</button>
+  </div>
+  <div class="row">
+    <button class="btn-cam" id="camBtn" onclick="toggleCamera()">📷 ক্যামেরা দিয়ে QR স্ক্যান চালু করুন</button>
+  </div>
+  <div id="camBox"></div>
+  <div id="status"></div>
+
+  <script>
+    document.getElementById('dayInput').value = new Date().getDate();
+    let scanner = null;
+    let camActive = false;
+
+    function setMsg(msg, isErr) {
+      const el = document.getElementById('status');
+      el.style.color = isErr ? '#dc2626' : '#0f766e';
+      el.textContent = msg;
+    }
+
+    function markP(explicitVal) {
+      const val = String(explicitVal || document.getElementById('qrInput').value).trim();
+      if (!val) return;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          setMsg(res.message, !res.success);
+          if (res.success) document.getElementById('qrInput').value = '';
+        })
+        .withFailureHandler(function(err) {
+          setMsg('ত্রুটি: ' + err.message, true);
+        })
+        .recordQrPresent(val);
+    }
+
+    function markL() {
+      const sid = document.getElementById('qrInput').value.trim();
+      const day = document.getElementById('dayInput').value;
+      if (!sid) return;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          setMsg(res.message, !res.success);
+        })
+        .withFailureHandler(function(err) {
+          setMsg('ত্রুটি: ' + err.message, true);
+        })
+        .setStudentLeaveForDay(sid, day);
+    }
+
+    function toggleCamera() {
+      const box = document.getElementById('camBox');
+      const btn = document.getElementById('camBtn');
+      if (camActive && scanner) {
+        scanner.stop().then(function() {
+          scanner.clear();
+          camActive = false;
+          box.style.display = 'none';
+          btn.textContent = '📷 ক্যামেরা দিয়ে QR স্ক্যান চালু করুন';
+        });
+        return;
+      }
+
+      if (typeof Html5Qrcode === 'undefined') {
+        setMsg('ক্যামেরা স্ক্যানার লাইব্রেরি লোড হয়নি।', true);
+        return;
+      }
+      box.style.display = 'block';
+      scanner = new Html5Qrcode('camBox');
+      let lastCode = '';
+      let lastAt = 0;
+
+      scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: 200 },
+        function(decodedText) {
+          const now = Date.now();
+          if (decodedText === lastCode && now - lastAt < 3000) return;
+          lastCode = decodedText;
+          lastAt = now;
+          document.getElementById('qrInput').value = decodedText;
+          markP(decodedText);
+        },
+        function() {}
+      ).then(function() {
+        camActive = true;
+        btn.textContent = '⏹️ ক্যামেরা বন্ধ করুন';
+      }).catch(function(err) {
+        box.style.display = 'none';
+        setMsg('ক্যামেরা চালু করা যায়নি: ' + err, true);
+      });
+    }
+  </script>
+</body>
+</html>
