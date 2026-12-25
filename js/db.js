@@ -12,6 +12,8 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
+  writeBatch,
   query,
   where,
   orderBy,
@@ -246,6 +248,49 @@ export class CoachingDatabase {
       return { id: d.id, ...d.data() };
     }
     return null;
+  }
+
+  async deleteStudent(studentId) {
+    const id = String(studentId || '').trim();
+    if (!id) throw new Error('সঠিক শিক্ষার্থী আইডি পাওয়া যায়নি।');
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      delete store.students[id];
+      for (const k of Object.keys(store.fee_ledgers)) {
+        if (store.fee_ledgers[k].studentId === id) {
+          delete store.fee_ledgers[k];
+        }
+      }
+      for (const k of Object.keys(store.attendance)) {
+        if (store.attendance[k].studentId === id) {
+          delete store.attendance[k];
+        }
+      }
+      saveDemoStore(store);
+      return true;
+    }
+
+    const [ledgerSnap, attSnap] = await Promise.all([
+      getDocs(query(collection(this.db, 'fee_ledgers'), where('studentId', '==', id))),
+      getDocs(query(collection(this.db, 'attendance'), where('studentId', '==', id))),
+    ]);
+
+    const refsToDelete = [
+      doc(this.db, 'students', id),
+      ...ledgerSnap.docs.map((d) => d.ref),
+      ...attSnap.docs.map((d) => d.ref),
+    ];
+
+    // Firestore writeBatch supports up to 500 ops per batch
+    for (let i = 0; i < refsToDelete.length; i += 450) {
+      const batch = writeBatch(this.db);
+      for (const ref of refsToDelete.slice(i, i + 450)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+    return true;
   }
 
   // ---------- QR ATTENDANCE ----------

@@ -218,6 +218,9 @@ function doPost(e) {
       case 'syncStudent':
         return jsonOut_(syncStudentFromWeb_(req.student));
 
+      case 'deleteStudent':
+        return jsonOut_(deleteStudentFromWeb_(req.studentId));
+
       case 'syncAttendance':
         return jsonOut_(syncAttendanceFromWeb_(req.attendance));
 
@@ -327,6 +330,24 @@ function syncStudentFromWeb_(student) {
   ]);
 
   return { ok: true, qrUrl: qrUrl };
+}
+
+function deleteStudentFromWeb_(studentId) {
+  var id = String(studentId || '').trim();
+  if (!id) return { ok: false, message: 'Invalid studentId' };
+  var sheet = getTargetSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true, deleted: false };
+
+  var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+  var deleted = false;
+  for (var i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i] || '').trim() === id) {
+      sheet.deleteRow(i + 2);
+      deleted = true;
+    }
+  }
+  return { ok: true, deleted: deleted };
 }
 
 function generateClassStudentId_(sheet, studentClass, year) {

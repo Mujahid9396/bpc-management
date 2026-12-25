@@ -27,6 +27,7 @@ import {
   sendPaymentSmsViaGas,
   sendMonthlyAttendanceSmsViaGas,
   syncStudentToSheet,
+  deleteStudentFromSheet,
   syncAttendanceToSheet,
   pullAttendanceFromSheet,
   syncPaymentToSheet,
@@ -299,13 +300,14 @@ function renderStudentsTable() {
         <td>
           <button class="btn btn-outline btn-sm" data-action="qr" data-id="${escapeHtml(s.studentId)}">QR কার্ড</button>
           <button class="btn btn-primary btn-sm" data-action="pay" data-id="${escapeHtml(s.studentId)}">বেতন</button>
+          <button class="btn btn-danger btn-sm" data-action="delete" data-id="${escapeHtml(s.studentId)}">মুছুন</button>
         </td>
       </tr>`;
     })
     .join('');
 
   tbody.querySelectorAll('button[data-action]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const st = cachedStudents.find((x) => x.studentId === btn.dataset.id);
       if (!st) return;
       if (btn.dataset.action === 'qr') {
@@ -315,6 +317,25 @@ function renderStudentsTable() {
         document.querySelector('.tab-btn[data-tab="fees"]').click();
         document.getElementById('fee-student-select').value = st.studentId;
         refreshFeeStudentSummary();
+      } else if (btn.dataset.action === 'delete') {
+        const confirmed = window.confirm(
+          `${st.name} (${st.studentId}) শিক্ষার্থীকে মুছে ফেলতে চান?\n(তাঁর মাসিক বেতন লেজার ও হাজিরা রেকর্ডও মুছে যাবে।)`
+        );
+        if (!confirmed) return;
+        try {
+          await dbService.deleteStudent(st.studentId);
+          if (currentIdCardStudent && currentIdCardStudent.studentId === st.studentId) {
+            currentIdCardStudent = null;
+            document.getElementById('latest-id-card-host').innerHTML =
+              '<p style="color:var(--muted);">ভর্তি ফরম সাবমিট করলে অথবা তালিকা থেকে "QR কার্ড" ক্লিক করলে এখানে আইডি কার্ড দেখা যাবে।</p>';
+            document.getElementById('id-card-actions').classList.add('hidden');
+          }
+          showToast(`শিক্ষার্থী মুছে ফেলা হয়েছে: ${st.name} (${st.studentId})`, 'success');
+          deleteStudentFromSheet(st.studentId).catch(() => {});
+          await refreshAllViews();
+        } catch (err) {
+          showToast(`ডিলিট করতে ত্রুটি: ${err.message}`, 'error');
+        }
       }
     });
   });
