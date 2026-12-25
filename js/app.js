@@ -194,7 +194,11 @@ function setupAdmissionHandlers() {
       );
 
       showToast(`ভর্তি সম্পন্ন: ${student.name} (${student.studentId})`, 'success');
-      showIdCard(student);
+      try {
+        showIdCard(student);
+      } catch (qrErr) {
+        showToast(`QR কার্ড প্রদর্শনে ত্রুটি: ${qrErr.message}`, 'warning');
+      }
       e.target.reset();
       document.getElementById('adm-date').value = getTodayDateKey();
       document.getElementById('adm-batch').value = 'সকাল ব্যাচ';
@@ -281,20 +285,23 @@ function renderStudentsTable() {
   }
 
   tbody.innerHTML = filtered
-    .map(
-      (s) => `
+    .map((s) => {
+      const displayPhone = String(s.guardianPhoneLocal || s.guardianPhone || '')
+        .replace(/^880/, '0')
+        .replace(/^00/, '0');
+      return `
       <tr>
         <td><strong>${escapeHtml(s.studentId)}</strong></td>
         <td>${escapeHtml(s.name)}</td>
         <td>${escapeHtml(s.classGroupLabel)}</td>
-        <td>${escapeHtml(s.guardianName)}<br><small>${escapeHtml(s.guardianPhoneLocal || s.guardianPhone)}</small></td>
+        <td>${escapeHtml(s.guardianName)}<br><small>${escapeHtml(displayPhone)}</small></td>
         <td><strong>${Number(s.monthlyFee)} ৳</strong></td>
         <td>
           <button class="btn btn-outline btn-sm" data-action="qr" data-id="${escapeHtml(s.studentId)}">QR কার্ড</button>
           <button class="btn btn-primary btn-sm" data-action="pay" data-id="${escapeHtml(s.studentId)}">বেতন</button>
         </td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   tbody.querySelectorAll('button[data-action]').forEach((btn) => {

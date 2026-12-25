@@ -109,15 +109,15 @@ export class CoachingDatabase {
       const nextSeq = (store.counters.studentsByPrefix[prefix] || 0) + 1;
       store.counters.studentsByPrefix[prefix] = nextSeq;
       const studentId = `${prefix}${String(nextSeq).padStart(2, '0')}`;
-      // Compatible with user's existing QR payload format
-      const qrToken = JSON.stringify({ id: studentId, name, class: classCode });
+      // Compact ASCII QR payload prevents UTF-8 length overflow and works with bpc-qr-scanner & Sheet
+      const qrToken = studentId;
       const student = {
         studentId,
         qrToken,
         name,
         guardianName,
         guardianPhone: normalizedPhone,
-        guardianPhoneLocal: `0${normalizedPhone.slice(2)}`,
+        guardianPhoneLocal: normalizedPhone.slice(2),
         classCode,
         groupCode,
         classGroupLabel: formatClassGroupBn(classCode, groupCode),
@@ -157,14 +157,14 @@ export class CoachingDatabase {
       const snap = await tx.get(counterRef);
       const nextSeq = (snap.exists() ? Number(snap.data().seq || 0) : 0) + 1;
       const studentId = `${prefix}${String(nextSeq).padStart(2, '0')}`;
-      const qrToken = JSON.stringify({ id: studentId, name, class: classCode });
+      const qrToken = studentId;
       const studentObj = {
         studentId,
         qrToken,
         name,
         guardianName,
         guardianPhone: normalizedPhone,
-        guardianPhoneLocal: `0${normalizedPhone.slice(2)}`,
+        guardianPhoneLocal: normalizedPhone.slice(2),
         classCode,
         groupCode,
         classGroupLabel: formatClassGroupBn(classCode, groupCode),

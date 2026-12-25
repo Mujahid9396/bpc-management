@@ -10,6 +10,9 @@ import { getRuntimeConfig } from './firebase-config.js';
 export function renderStudentIdCard(containerEl, student) {
   if (!containerEl || !student) return;
   const cfg = getRuntimeConfig();
+  const displayPhone = String(student.guardianPhoneLocal || student.guardianPhone || '')
+    .replace(/^880/, '0')
+    .replace(/^00/, '0');
 
   containerEl.innerHTML = `
     <div class="id-card" id="printable-id-card">
@@ -23,7 +26,7 @@ export function renderStudentIdCard(containerEl, student) {
           <div class="id-row"><span>নাম:</span> <strong>${escapeHtml(student.name)}</strong></div>
           <div class="id-row"><span>শ্রেণি:</span> <strong>${escapeHtml(student.classGroupLabel)}</strong></div>
           <div class="id-row"><span>ব্যাচ:</span> <strong>${escapeHtml(student.batchName || '-')}</strong></div>
-          <div class="id-row"><span>অভিভাবক:</span> <strong>${escapeHtml(student.guardianPhoneLocal || student.guardianPhone)}</strong></div>
+          <div class="id-row"><span>অভিভাবক:</span> <strong>${escapeHtml(displayPhone)}</strong></div>
         </div>
         <div class="id-card-qr-box">
           <div id="student-qr-canvas"></div>
@@ -36,13 +39,15 @@ export function renderStudentIdCard(containerEl, student) {
   const qrHost = containerEl.querySelector('#student-qr-canvas');
   if (qrHost && typeof window.QRCode !== 'undefined') {
     qrHost.innerHTML = '';
+    // Keep QR payload pure ASCII studentId to avoid UTF-8 length overflow in qrcodejs
+    const qrText = String(student.studentId || student.qrToken || '').trim();
     new window.QRCode(qrHost, {
-      text: student.qrToken || student.studentId,
+      text: qrText,
       width: 112,
       height: 112,
       colorDark: '#0f172a',
       colorLight: '#ffffff',
-      correctLevel: window.QRCode.CorrectLevel.H,
+      correctLevel: window.QRCode.CorrectLevel.M,
     });
   }
 }
