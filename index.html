@@ -252,7 +252,8 @@
               <input type="date" id="attendance-date-filter" style="max-width:170px;" />
             </div>
             <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-pull-sheet-attendance">Sheet / bpc-qr-scanner থেকে হাজিরা সিঙ্ক</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pull-month-sheet-attendance">বর্তমান মাসের সব হাজিরা Sheet থেকে আনুন</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-pull-sheet-attendance">শুধু এই তারিখ সিঙ্ক</button>
               <a class="btn btn-outline btn-sm" href="https://mujahid9396.github.io/bpc-qr-scanner/" target="_blank" rel="noopener">bpc-qr-scanner খুলুন ↗</a>
             </div>
             <div class="table-wrap">
@@ -262,11 +263,12 @@
                     <th>আইডি</th>
                     <th>নাম</th>
                     <th>শ্রেণি</th>
+                    <th>অবস্থা</th>
                     <th>সময়</th>
                   </tr>
                 </thead>
                 <tbody id="attendance-tbody">
-                  <tr><td colspan="4">আজ কোনো হাজিরা রেকর্ড হয়নি।</td></tr>
+                  <tr><td colspan="5">আজ কোনো হাজিরা রেকর্ড হয়নি।</td></tr>
                 </tbody>
               </table>
             </div>
@@ -382,7 +384,7 @@
                   <th>জমা</th>
                   <th>বকেয়া</th>
                   <th>Drive ব্যাকআপ</th>
-                  <th>প্রিভিউ</th>
+                  <th>অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody id="payments-tbody">
@@ -500,6 +502,39 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Ledger Edit Modal -->
+  <div class="modal-backdrop" id="ledger-edit-modal">
+    <div class="modal-card" style="max-width:440px;">
+      <h2 class="card-title">বেতন লেজার সংশোধন / রিসেট</h2>
+      <form id="ledger-edit-form">
+        <input type="hidden" id="edit-ledger-student-id" />
+        <input type="hidden" id="edit-ledger-month-key" />
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="form-group">
+            <label>শিক্ষার্থী ও মাস</label>
+            <input type="text" id="edit-ledger-student-label" readonly />
+          </div>
+          <div class="form-group">
+            <label for="edit-ledger-monthly-fee">নির্ধারিত মাসিক বেতন (৳)</label>
+            <input type="number" id="edit-ledger-monthly-fee" min="0" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-ledger-paid-amount">পরিশোধিত টাকা (৳) — বকেয়া করতে ০ দিন</label>
+            <input type="number" id="edit-ledger-paid-amount" min="0" required />
+          </div>
+          <div class="form-group">
+            <label>হিসাব প্রিভিউ</label>
+            <input type="text" id="edit-ledger-preview" readonly />
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">আপডেট সংরক্ষণ করুন</button>
+          <button type="button" class="btn btn-outline" id="btn-close-ledger-modal">বাতিল</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div class="toast-box" id="toast-box"></div>

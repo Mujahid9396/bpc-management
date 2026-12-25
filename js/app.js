@@ -30,7 +30,10 @@ import {
   deleteStudentFromSheet,
   syncAttendanceToSheet,
   pullAttendanceFromSheet,
+  pullMonthAttendanceFromSheet,
   syncPaymentToSheet,
+  deletePaymentFromSheet,
+  updateLedgerInSheet,
   uploadReceiptPdfToDrive,
 } from './gas-client.js';
 
@@ -44,6 +47,7 @@ let cachedStudents = [];
 let currentIdCardStudent = null;
 let lastGeneratedReceipt = null;
 let scanner = null;
+let initialSheetMonthSynced = false;
 
 // ---------- TOAST HELPER ----------
 
@@ -369,9 +373,15 @@ async function handleAttendanceInput(rawCode) {
       banner.style.color = 'var(--success)';
       banner.textContent = `উপস্থিতি রেকর্ড সফল: ${student.name} (${student.studentId}) — সময়: ${res.record.timeFormatted}`;
 
-      syncAttendanceToSheet(res.record).catch((err) =>
-        showToast(`Attendance Sheets সিঙ্ক সতর্কতা: ${err.message}`, 'warning')
-      );
+      syncAttendanceToSheet(res.record)
+        .then((syncRes) => {
+          if (syncRes && !syncRes.ok && !syncRes.skipped) {
+            showToast(`Sheets সিঙ্ক ব্যর্থ: ${syncRes.message || 'অজানা'}`, 'warning');
+          }
+        })
+        .catch((err) =>
+          showToast(`Attendance Sheets সিঙ্ক সতর্কতা: ${err.message}`, 'warning')
+        );
     }
 
     await refreshAttendanceTable();
@@ -419,6 +429,12 @@ function setupAttendanceHandlers() {
     input.value = '';
   });
 
+  document.getElementById('btn-pull-month-sheet-attendance').addEventListener('click', async () => {
+    const dateKey = document.getElementById('attendance-date-filter').value || getTodayDateKey();
+    const monthKey = dateKey.slice(0, 7) || getCurrentMonthKey();
+    await syncMonthAttendanceFromGoogleSheet(monthKey, { silent: false });
+  });
+
   document.getElementById('btn-pull-sheet-attendance').addEventListener('click', async () => {
     const dateKey = document.getElementById('attendance-date-filter').value || getTodayDateKey();
     try {
@@ -428,29 +444,52 @@ function setupAttendanceHandlers() {
         return;
       }
       const list = res.presentStudents || [];
-      let imported = 0;
-      const targetDate = new Date(`${dateKey}T12:00:00`);
-
-      for (const item of list) {
-        const st = cachedStudents.find((s) => s.studentId === item.studentId) || {
-          studentId: item.studentId,
-          name: item.studentName,
-          classCode: item.classCode,
-          groupCode: 'সাধারণ',
-          classGroupLabel: item.classCode,
-          guardianPhone: '',
-        };
-        const rec = await dbService.recordAttendance(st, 'bpc-qr-scanner', targetDate);
-        if (!rec.duplicate) imported++;
-      }
+      const records = list.map((item) => ({
+        studentId: item.studentId,
+        studentName: item.studentName,
+        classCode: item.classCode,
+        date: dateKey,
+        month: dateKey.slice(0, 7),
+        status: item.status || 'P',
+      }));
+      const summary = await dbService.importAttendanceRecordsFromSheet(records, cachedStudents);
 
       await refreshAttendanceTable();
+      await refreshMonthlySummaryView();
       await refreshDashboard();
-      showToast(`Sheet থেকে মোট ${list.length}টি উপস্থিতির মধ্যে ${imported}টি নতুন হাজিরা সিঙ্ক হয়েছে!`, 'success');
+      showToast(
+        `Sheet থেকে ${list.length}টি উপস্থিতির মধ্যে ${summary.imported}টি নতুন ও ${summary.updated}টি আপডেট সিঙ্ক হয়েছে!`,
+        'success'
+      );
     } catch (err) {
       showToast(`সিঙ্ক ত্রুটি: ${err.message}`, 'error');
     }
   });
+}
+
+async function syncMonthAttendanceFromGoogleSheet(monthKey = getCurrentMonthKey(), { silent = false } = {}) {
+  try {
+    const res = await pullMonthAttendanceFromSheet(monthKey);
+    if (!res.ok) {
+      if (!silent) showToast(res.message || 'Sheet থেকে মাসের হাজিরা আনা যায়নি।', 'warning');
+      return;
+    }
+    const records = res.records || [];
+    const summary = await dbService.importAttendanceRecordsFromSheet(records, cachedStudents);
+    await Promise.all([
+      refreshAttendanceTable(),
+      refreshMonthlySummaryView(),
+      refreshDashboard(),
+    ]);
+    if (!silent) {
+      showToast(
+        `${res.tabName || monthKey} শিট থেকে মোট ${records.length}টি হাজিরার মধ্যে ${summary.imported}টি নতুন ও ${summary.updated}টি আপডেট হয়েছে!`,
+        'success'
+      );
+    }
+  } catch (err) {
+    if (!silent) showToast(`মাসিক হাজিরা সিঙ্ক ত্রুটি: ${err.message}`, 'error');
+  }
 }
 
 async function refreshAttendanceTable() {
@@ -459,20 +498,26 @@ async function refreshAttendanceTable() {
   const tbody = document.getElementById('attendance-tbody');
 
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="4">এই তারিখে কোনো হাজিরা নেই।</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5">এই তারিখে কোনো হাজিরা নেই।</td></tr>';
     return;
   }
 
   tbody.innerHTML = rows
-    .map(
-      (r) => `
+    .map((r) => {
+      const st = String(r.status || 'P').toUpperCase();
+      const badgeClass =
+        st === 'A' ? 'badge-unpaid' : st === 'L' ? 'badge-partial' : 'badge-paid';
+      const badgeLabel =
+        st === 'A' ? 'অনুপস্থিত (A)' : st === 'L' ? 'ছুটি (L)' : 'উপস্থিত (P)';
+      return `
       <tr>
         <td><strong>${escapeHtml(r.studentId)}</strong></td>
         <td>${escapeHtml(r.studentName)}</td>
         <td>${escapeHtml(r.classGroupLabel)}</td>
+        <td><span class="badge ${badgeClass}">${badgeLabel}</span></td>
         <td>${escapeHtml(r.timeFormatted)}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 }
 
@@ -617,6 +662,72 @@ function setupFeeHandlers() {
       uploadDrive: false,
     });
   });
+
+  // Ledger Edit Modal handlers
+  const updateEditPreview = () => {
+    const fee = Number(document.getElementById('edit-ledger-monthly-fee').value || 0);
+    const paid = Number(document.getElementById('edit-ledger-paid-amount').value || 0);
+    const due = Math.max(0, fee - paid);
+    const status =
+      paid > fee
+        ? 'ভুল (বেতনের চেয়ে বেশি)'
+        : due === 0 && fee > 0
+        ? 'পরিশোধিত'
+        : paid > 0
+        ? 'আংশিক'
+        : 'বকেয়া';
+    document.getElementById('edit-ledger-preview').value = `বকেয়া: ${due} ৳ (${status})`;
+  };
+
+  document.getElementById('edit-ledger-monthly-fee').addEventListener('input', updateEditPreview);
+  document.getElementById('edit-ledger-paid-amount').addEventListener('input', updateEditPreview);
+
+  document.getElementById('btn-close-ledger-modal').addEventListener('click', () => {
+    document.getElementById('ledger-edit-modal').classList.remove('open');
+  });
+
+  document.getElementById('ledger-edit-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const studentId = document.getElementById('edit-ledger-student-id').value;
+    const monthKey = document.getElementById('edit-ledger-month-key').value;
+    const monthlyFee = Number(document.getElementById('edit-ledger-monthly-fee').value);
+    const paidAmount = Number(document.getElementById('edit-ledger-paid-amount').value);
+    const student = cachedStudents.find((s) => s.studentId === studentId);
+    if (!student) return;
+
+    try {
+      const updated = await dbService.updateFeeLedger({
+        student,
+        monthKey,
+        monthlyFee,
+        paidAmount,
+      });
+      document.getElementById('ledger-edit-modal').classList.remove('open');
+      showToast(`লেজার আপডেট হয়েছে: ${student.name} (বকেয়া: ${updated.dueAmount} ৳)`, 'success');
+      updateLedgerInSheet(updated, student).catch(() => {});
+      await refreshAllViews();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+function openLedgerEditModal(ledger) {
+  document.getElementById('edit-ledger-student-id').value = ledger.studentId;
+  document.getElementById('edit-ledger-month-key').value = ledger.monthKey;
+  document.getElementById('edit-ledger-student-label').value =
+    `${ledger.studentName} (${ledger.studentId}) — ${formatMonthBn(ledger.monthKey)}`;
+  document.getElementById('edit-ledger-monthly-fee').value = Number(ledger.monthlyFee || 0);
+  document.getElementById('edit-ledger-paid-amount').value = Number(ledger.paidAmount || 0);
+  const due = Math.max(0, Number(ledger.monthlyFee || 0) - Number(ledger.paidAmount || 0));
+  const status =
+    due === 0 && Number(ledger.monthlyFee || 0) > 0
+      ? 'পরিশোধিত'
+      : Number(ledger.paidAmount || 0) > 0
+      ? 'আংশিক'
+      : 'বকেয়া';
+  document.getElementById('edit-ledger-preview').value = `বকেয়া: ${due} ৳ (${status})`;
+  document.getElementById('ledger-edit-modal').classList.add('open');
 }
 
 async function refreshLedgersTable() {
@@ -652,8 +763,9 @@ async function refreshLedgersTable() {
           ${
             l.dueAmount > 0
               ? `<button class="btn btn-primary btn-sm" data-pay-student="${escapeHtml(l.studentId)}">আদায়</button>`
-              : '—'
+              : ''
           }
+          <button class="btn btn-outline btn-sm" data-edit-ledger="${escapeHtml(l.studentId)}">ইডিট</button>
         </td>
       </tr>`;
     })
@@ -665,6 +777,13 @@ async function refreshLedgersTable() {
       document.getElementById('fee-month-input').value = monthKey;
       refreshFeeStudentSummary();
       document.getElementById('fee-payment-form').scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+
+  tbody.querySelectorAll('button[data-edit-ledger]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = ledgers.find((x) => x.studentId === btn.dataset.editLedger);
+      if (target) openLedgerEditModal(target);
     });
   });
 }
@@ -693,7 +812,10 @@ async function refreshPaymentsTable() {
             ? `<a href="${escapeHtml(p.driveFileUrl)}" target="_blank" rel="noopener">Drive লিংক</a>`
             : 'লোকাল'
         }</td>
-        <td><button class="btn btn-outline btn-sm" data-receipt="${escapeHtml(p.receiptNo)}">PDF</button></td>
+        <td>
+          <button class="btn btn-outline btn-sm" data-receipt="${escapeHtml(p.receiptNo)}">PDF</button>
+          <button class="btn btn-danger btn-sm" data-void-receipt="${escapeHtml(p.receiptNo)}">বাতিল</button>
+        </td>
       </tr>`
     )
     .join('');
@@ -704,6 +826,27 @@ async function refreshPaymentsTable() {
       if (!p) return;
       await renderReceiptPreviewAndBackup(p, { autoDownload: true, uploadDrive: false });
       document.getElementById('receipt-preview-host').scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+
+  tbody.querySelectorAll('button[data-void-receipt]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const rcp = btn.dataset.voidReceipt;
+      if (
+        !window.confirm(
+          `রিসিট ${rcp} বাতিল/মুছে ফেলতে চান? এতে শিক্ষার্থীর পরিশোধিত টাকা থেকে এই পরিমাণ বাদ যাবে এবং বকেয়া ফিরে আসবে।`
+        )
+      ) {
+        return;
+      }
+      try {
+        const res = await dbService.deletePaymentAndRevertLedger(rcp);
+        showToast(`রিসিট ${rcp} বাতিল করা হয়েছে এবং বকেয়া আপডেট হয়েছে।`, 'success');
+        deletePaymentFromSheet(rcp, res.updatedLedger).catch(() => {});
+        await refreshAllViews();
+      } catch (err) {
+        showToast(`রিসিট বাতিল ত্রুটি: ${err.message}`, 'error');
+      }
     });
   });
 }
@@ -933,6 +1076,14 @@ async function refreshAllViews() {
     refreshDashboard(),
     refreshSmsLogsTable(),
   ]);
+
+  if (!initialSheetMonthSynced) {
+    initialSheetMonthSynced = true;
+    const cfg = getRuntimeConfig();
+    if (cfg.gasWebAppUrl) {
+      syncMonthAttendanceFromGoogleSheet(getCurrentMonthKey(), { silent: true });
+    }
+  }
 }
 
 function escapeHtml(str) {

@@ -93,10 +93,26 @@ export async function pullAttendanceFromSheet(dateKey) {
   return postToGas('pullAttendance', { dateKey });
 }
 
+export async function pullMonthAttendanceFromSheet(monthKey) {
+  return postToGas('pullMonthAttendance', { monthKey });
+}
+
 export async function syncPaymentToSheet(payment) {
   const cfg = getRuntimeConfig();
   if (!cfg.autoSheetSync) return { ok: true, skipped: true };
   return postToGas('syncPayment', { payment });
+}
+
+export async function deletePaymentFromSheet(receiptNo, ledger = null) {
+  const cfg = getRuntimeConfig();
+  if (!cfg.autoSheetSync) return { ok: true, skipped: true };
+  return postToGas('deletePayment', { receiptNo, ledger });
+}
+
+export async function updateLedgerInSheet(ledger, student = null) {
+  const cfg = getRuntimeConfig();
+  if (!cfg.autoSheetSync) return { ok: true, skipped: true };
+  return postToGas('updateLedger', { ledger, student });
 }
 
 export async function uploadReceiptPdfToDrive({

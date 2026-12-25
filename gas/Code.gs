@@ -227,8 +227,17 @@ function doPost(e) {
       case 'pullAttendance':
         return jsonOut_(pullAttendanceForDateFromSheet_(req.dateKey));
 
+      case 'pullMonthAttendance':
+        return jsonOut_(pullMonthAttendanceForMonthFromSheet_(req.monthKey));
+
       case 'syncPayment':
         return jsonOut_(syncPaymentFromWeb_(req.payment));
+
+      case 'deletePayment':
+        return jsonOut_(deletePaymentFromWeb_(req.receiptNo, req.ledger));
+
+      case 'updateLedger':
+        return jsonOut_(updateLedgerInSheet_(req.ledger, req.student));
 
       case 'uploadReceiptPdf':
         return jsonOut_(uploadReceiptPdf_(req));
@@ -541,6 +550,23 @@ function syncStudentsToMonthSheet_(ss, sh, year, month) {
   }
   if (finalRows.length > 0) {
     sh.getRange(2, 1, finalRows.length, totalCols).setValues(finalRows);
+
+    // Ensure Present/Absent/Leave COUNTIF formulas exist when summary columns are present
+    var headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), totalCols)).getValues()[0];
+    if (headers.indexOf('Present') !== -1) {
+      var lastDayCol = colNumToLetter_(totalCols);
+      var formulaRows = [];
+      for (var f = 0; f < finalRows.length; f++) {
+        var rNum = f + 2;
+        var rng = 'D' + rNum + ':' + lastDayCol + rNum;
+        formulaRows.push([
+          '=COUNTIF(' + rng + ',"P")',
+          '=COUNTIF(' + rng + ',"A")',
+          '=COUNTIF(' + rng + ',"L")'
+        ]);
+      }
+      sh.getRange(2, totalCols + 1, finalRows.length, 3).setFormulas(formulaRows);
+    }
   }
 }
 
@@ -552,6 +578,28 @@ function syncAttendanceFromWeb_(att) {
   var day = Number(parts[2]);
   var tabName = getMonthTabName_(year, month);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // Ensure student exists in Students tab so syncStudentsToMonthSheet_ includes them
+  var stuSheet = getTargetSheet_();
+  var stuLastRow = stuSheet.getLastRow();
+  var stuIds = stuLastRow >= 2
+    ? stuSheet.getRange(2, 1, stuLastRow - 1, 1).getValues().flat().map(function(v) { return String(v || '').trim().toUpperCase(); })
+    : [];
+  if (stuIds.indexOf(String(att.studentId).trim().toUpperCase()) === -1) {
+    stuSheet.appendRow([
+      att.studentId,
+      att.studentName || att.studentId,
+      att.classCode || '',
+      '',
+      normalizePhone_(att.guardianPhone || ''),
+      att.date,
+      'Active',
+      '',
+      '',
+      att.groupCode || 'সাধারণ'
+    ]);
+  }
+
   var sh = ss.getSheetByName(tabName);
   if (!sh) {
     createMonthSheet(year, month);
@@ -569,10 +617,60 @@ function syncAttendanceFromWeb_(att) {
   });
   if (rowIdx === -1) return { ok: false, message: att.studentId + ' not found in ' + tabName };
 
+  var mark = String(att.status || 'P').toUpperCase();
+  if (mark === 'PRESENT') mark = 'P';
   var cell = sh.getRange(rowIdx + 2, 3 + day);
-  cell.setValue(att.status || 'P');
-  styleAttendanceCell_(cell, att.status || 'P');
+  cell.setValue(mark);
+  styleAttendanceCell_(cell, mark);
   return { ok: true, tabName: tabName };
+}
+
+function pullMonthAttendanceForMonthFromSheet_(monthKey) {
+  var parts = String(monthKey || '').split('-');
+  var cur = getCurrentYearMonth_();
+  var year = parts.length === 2 ? Number(parts[0]) : cur.year;
+  var month = parts.length === 2 ? Number(parts[1]) : cur.month;
+  var paddedMonth = String(month).padStart(2, '0');
+  var normalizedMonthKey = year + '-' + paddedMonth;
+  var tabName = getMonthTabName_(year, month);
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tabName);
+
+  if (!sh || sh.getLastRow() < 2) {
+    return { ok: true, tabName: tabName, monthKey: normalizedMonthKey, records: [] };
+  }
+
+  var daysInMonth = new Date(year, month, 0).getDate();
+  var lastRow = sh.getLastRow();
+  var data = sh.getRange(2, 1, lastRow - 1, 3 + daysInMonth).getValues();
+  var records = [];
+
+  for (var r = 0; r < data.length; r++) {
+    var sid = String(data[r][0] || '').trim();
+    var sName = String(data[r][1] || '').trim();
+    var sClass = String(data[r][2] || '').trim();
+    if (!sid) continue;
+
+    for (var d = 1; d <= daysInMonth; d++) {
+      var val = String(data[r][2 + d] || '').trim().toUpperCase();
+      if (val === 'P' || val === 'A' || val === 'L') {
+        records.push({
+          studentId: sid,
+          studentName: sName,
+          classCode: sClass,
+          date: normalizedMonthKey + '-' + String(d).padStart(2, '0'),
+          month: normalizedMonthKey,
+          status: val
+        });
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    tabName: tabName,
+    monthKey: normalizedMonthKey,
+    records: records
+  };
 }
 
 function pullAttendanceForDateFromSheet_(dateKey) {
@@ -893,6 +991,49 @@ function syncPaymentFromWeb_(payment) {
 
   updateDueListRow_(ss, payment);
   renderCashReceipt(payment.receiptNo);
+  return { ok: true };
+}
+
+function deletePaymentFromWeb_(receiptNo, ledger) {
+  var rcp = String(receiptNo || '').trim();
+  if (!rcp) return { ok: false, message: 'Invalid receiptNo' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var feeSh = ss.getSheetByName('Fees');
+  var deleted = false;
+  if (feeSh && feeSh.getLastRow() >= 2) {
+    var ids = feeSh.getRange(2, 1, feeSh.getLastRow() - 1, 1).getValues().flat();
+    for (var i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i] || '').trim() === rcp) {
+        feeSh.deleteRow(i + 2);
+        deleted = true;
+      }
+    }
+  }
+  if (ledger) {
+    updateDueListRow_(ss, {
+      monthKey: ledger.monthKey,
+      studentId: ledger.studentId,
+      studentName: ledger.studentName,
+      classCode: ledger.classCode,
+      groupCode: ledger.groupCode,
+      dueAmount: ledger.dueAmount
+    });
+  }
+  return { ok: true, deleted: deleted };
+}
+
+function updateLedgerInSheet_(ledger, student) {
+  if (!ledger || !ledger.studentId || !ledger.monthKey) return { ok: false, message: 'Invalid ledger' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  updateDueListRow_(ss, {
+    monthKey: ledger.monthKey,
+    studentId: ledger.studentId,
+    studentName: ledger.studentName || (student && student.name) || '',
+    classCode: ledger.classCode || (student && student.classCode) || '',
+    groupCode: ledger.groupCode || (student && student.groupCode) || 'সাধারণ',
+    guardianPhone: (student && student.guardianPhone) || '',
+    dueAmount: ledger.dueAmount
+  });
   return { ok: true };
 }
 

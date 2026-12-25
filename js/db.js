@@ -390,7 +390,10 @@ export class CoachingDatabase {
 
     const countByStudent = {};
     for (const l of logs) {
-      countByStudent[l.studentId] = (countByStudent[l.studentId] || 0) + 1;
+      const st = String(l.status || 'P').toUpperCase();
+      if (st === 'P' || st === 'PRESENT') {
+        countByStudent[l.studentId] = (countByStudent[l.studentId] || 0) + 1;
+      }
     }
 
     return {
@@ -687,6 +690,232 @@ export class CoachingDatabase {
     return snap.docs.slice(0, limitCount).map((d) => d.data());
   }
 
+  /**
+   * Direct edit/reset of a student's monthly fee ledger (e.g. if marked paid by mistake).
+   */
+  async updateFeeLedger({ student, monthKey, monthlyFee, paidAmount }) {
+    const fee = Number(monthlyFee);
+    const paid = Number(paidAmount);
+    if (!Number.isFinite(fee) || fee < 0) {
+      throw new Error('মাসিক বেতন ০ বা তার বেশি হতে হবে।');
+    }
+    if (!Number.isFinite(paid) || paid < 0) {
+      throw new Error('পরিশোধিত টাকা ০ বা তার বেশি হতে হবে।');
+    }
+    if (paid > fee) {
+      throw new Error(`পরিশোধিত টাকা (${paid} ৳) মাসিক বেতনের (${fee} ৳) চেয়ে বেশি হতে পারবে না।`);
+    }
+
+    const due = Math.max(0, fee - paid);
+    const status = due === 0 && fee > 0 ? 'paid' : paid > 0 ? 'partial' : fee === 0 ? 'paid' : 'unpaid';
+    const ledgerId = `${student.studentId}_${monthKey}`;
+    const updatedLedger = {
+      ledgerId,
+      studentId: student.studentId,
+      studentName: student.name,
+      classCode: student.classCode,
+      groupCode: student.groupCode,
+      monthKey,
+      monthlyFee: fee,
+      paidAmount: paid,
+      dueAmount: due,
+      status,
+      updatedAtIso: new Date().toISOString(),
+    };
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      store.fee_ledgers[ledgerId] = updatedLedger;
+      saveDemoStore(store);
+      return updatedLedger;
+    }
+
+    await setDoc(
+      doc(this.db, 'fee_ledgers', ledgerId),
+      { ...updatedLedger, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    return updatedLedger;
+  }
+
+  /**
+   * Void/delete a payment receipt and subtract its paidNow from the monthly fee ledger.
+   */
+  async deletePaymentAndRevertLedger(receiptNo) {
+    const rcp = String(receiptNo || '').trim();
+    if (!rcp) throw new Error('সঠিক রিসিট নম্বর পাওয়া যায়নি।');
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      const payment = store.payments[rcp];
+      if (!payment) throw new Error('রিসিটটি পাওয়া যায়নি।');
+
+      const ledgerId = `${payment.studentId}_${payment.monthKey}`;
+      const existingLedger = store.fee_ledgers[ledgerId];
+      let updatedLedger = null;
+      if (existingLedger) {
+        const nextPaid = Math.max(0, Number(existingLedger.paidAmount || 0) - Number(payment.paidNow || 0));
+        const fee = Number(existingLedger.monthlyFee || payment.monthlyFee || 0);
+        const nextDue = Math.max(0, fee - nextPaid);
+        updatedLedger = {
+          ...existingLedger,
+          paidAmount: nextPaid,
+          dueAmount: nextDue,
+          status: nextDue === 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid',
+          updatedAtIso: new Date().toISOString(),
+        };
+        store.fee_ledgers[ledgerId] = updatedLedger;
+      }
+      delete store.payments[rcp];
+      saveDemoStore(store);
+      return { payment, updatedLedger };
+    }
+
+    const payRef = doc(this.db, 'payments', rcp);
+    return runTransaction(this.db, async (tx) => {
+      const paySnap = await tx.get(payRef);
+      if (!paySnap.exists()) throw new Error('রিসিটটি পাওয়া যায়নি।');
+      const payment = paySnap.data();
+
+      const ledgerId = `${payment.studentId}_${payment.monthKey}`;
+      const ledgerRef = doc(this.db, 'fee_ledgers', ledgerId);
+      const ledgerSnap = await tx.get(ledgerRef);
+
+      let updatedLedger = null;
+      if (ledgerSnap.exists()) {
+        const cur = ledgerSnap.data();
+        const nextPaid = Math.max(0, Number(cur.paidAmount || 0) - Number(payment.paidNow || 0));
+        const fee = Number(cur.monthlyFee || payment.monthlyFee || 0);
+        const nextDue = Math.max(0, fee - nextPaid);
+        updatedLedger = {
+          ...cur,
+          paidAmount: nextPaid,
+          dueAmount: nextDue,
+          status: nextDue === 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid',
+          updatedAtIso: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+        };
+        tx.set(ledgerRef, updatedLedger, { merge: true });
+      }
+
+      tx.delete(payRef);
+      return { payment, updatedLedger };
+    });
+  }
+
+  /**
+   * Bulk import attendance records (P / A / L) pulled from Google Sheets (MMM-yyyy).
+   */
+  async importAttendanceRecordsFromSheet(records, studentsList = []) {
+    if (!Array.isArray(records) || !records.length) {
+      return { total: 0, imported: 0, updated: 0 };
+    }
+
+    const studentMap = new Map(studentsList.map((s) => [s.studentId, s]));
+    let imported = 0;
+    let updated = 0;
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      for (const r of records) {
+        const attendanceId = `${r.date}_${r.studentId}`;
+        const existing = store.attendance[attendanceId];
+        const st = studentMap.get(r.studentId);
+        const status = String(r.status || 'P').toUpperCase();
+
+        if (existing) {
+          if (String(existing.status || '').toUpperCase() !== status) {
+            store.attendance[attendanceId] = { ...existing, status };
+            updated++;
+          }
+          continue;
+        }
+
+        store.attendance[attendanceId] = {
+          attendanceId,
+          studentId: r.studentId,
+          studentName: (st && st.name) || r.studentName || r.studentId,
+          guardianPhone: (st && st.guardianPhone) || '',
+          classCode: (st && st.classCode) || r.classCode || '',
+          groupCode: (st && st.groupCode) || 'সাধারণ',
+          classGroupLabel: (st && st.classGroupLabel) || r.classCode || '',
+          date: r.date,
+          day: Number(String(r.date).split('-')[2] || 1),
+          month: r.month || String(r.date).slice(0, 7),
+          timeFormatted: 'Sheet সিঙ্ক',
+          timestampIso: `${r.date}T12:00:00.000Z`,
+          status,
+          markedBy: 'google-sheet',
+        };
+        imported++;
+      }
+      saveDemoStore(store);
+      return { total: records.length, imported, updated };
+    }
+
+    // Load existing month docs in one query per distinct month to minimize reads/writes
+    const distinctMonths = [...new Set(records.map((r) => r.month || String(r.date).slice(0, 7)))];
+    const existingMap = new Map();
+    for (const m of distinctMonths) {
+      const snap = await getDocs(query(collection(this.db, 'attendance'), where('month', '==', m)));
+      snap.docs.forEach((d) => existingMap.set(d.id, d.data()));
+    }
+
+    const ops = [];
+    for (const r of records) {
+      const attendanceId = `${r.date}_${r.studentId}`;
+      const existing = existingMap.get(attendanceId);
+      const status = String(r.status || 'P').toUpperCase();
+      const st = studentMap.get(r.studentId);
+
+      if (existing) {
+        if (String(existing.status || '').toUpperCase() !== status) {
+          ops.push({
+            ref: doc(this.db, 'attendance', attendanceId),
+            data: { status, syncedAt: serverTimestamp() },
+            merge: true,
+          });
+          updated++;
+        }
+        continue;
+      }
+
+      ops.push({
+        ref: doc(this.db, 'attendance', attendanceId),
+        data: {
+          attendanceId,
+          studentId: r.studentId,
+          studentName: (st && st.name) || r.studentName || r.studentId,
+          guardianPhone: (st && st.guardianPhone) || '',
+          classCode: (st && st.classCode) || r.classCode || '',
+          groupCode: (st && st.groupCode) || 'সাধারণ',
+          classGroupLabel: (st && st.classGroupLabel) || r.classCode || '',
+          date: r.date,
+          day: Number(String(r.date).split('-')[2] || 1),
+          month: r.month || String(r.date).slice(0, 7),
+          timeFormatted: 'Sheet সিঙ্ক',
+          timestampIso: `${r.date}T12:00:00.000Z`,
+          status,
+          markedBy: 'google-sheet',
+          timestamp: serverTimestamp(),
+        },
+        merge: false,
+      });
+      imported++;
+    }
+
+    for (let i = 0; i < ops.length; i += 450) {
+      const batch = writeBatch(this.db);
+      for (const op of ops.slice(i, i + 450)) {
+        if (op.merge) batch.set(op.ref, op.data, { merge: true });
+        else batch.set(op.ref, op.data);
+      }
+      await batch.commit();
+    }
+
+    return { total: records.length, imported, updated };
+  }
+
   // ---------- SMS LOGS ----------
 
   async logSms(entry) {
@@ -735,7 +964,10 @@ export class CoachingDatabase {
     const activeStudents = students.filter(
       (s) => String(s.status || 'Active').toLowerCase() !== 'inactive'
     ).length;
-    const todayPresent = todayAttendance.length;
+    const todayPresent = todayAttendance.filter((a) => {
+      const st = String(a.status || 'P').toUpperCase();
+      return st === 'P' || st === 'PRESENT';
+    }).length;
     const monthExpected = ledgers.reduce((sum, l) => sum + Number(l.monthlyFee || 0), 0);
     const monthCollected = ledgers.reduce((sum, l) => sum + Number(l.paidAmount || 0), 0);
     const monthDue = ledgers.reduce((sum, l) => sum + Number(l.dueAmount || 0), 0);
