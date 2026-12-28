@@ -35,7 +35,7 @@ export function getRuntimeConfig() {
     coachingNameEn: 'Brilliant Academic Private & Coaching Center',
     coachingAddress: 'বাংলাদেশ',
     coachingPhone: '01700000000',
-    gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbx4M3ERVCNbF9ynrDg32X9VlLpVt7GXgOVE9-EWpveUyBwjyRDU2_VEO6KS6_Ssmbw9/exec',
+    gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbz5WTT4M4EiSYlczKDUnoVCj9EH6uM-xT9nEijVm-LxdiQi1FA8gre-7Aij4ix0kHwB/exec',
     gasClientToken: '',
     autoSmsOnAdmission: true,
     autoSmsOnPayment: false,
@@ -49,6 +49,10 @@ export function getRuntimeConfig() {
     const saved = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!saved) return defaults;
     const parsed = JSON.parse(saved);
+    const retiredUrl = 'https://script.google.com/macros/s/AKfycbx4M3ERVCNbF9ynrDg32X9VlLpVt7GXgOVE9-EWpveUyBwjyRDU2_VEO6KS6_Ssmbw9/exec';
+    if (parsed && parsed.gasWebAppUrl === retiredUrl) {
+      parsed.gasWebAppUrl = defaults.gasWebAppUrl;
+    }
     return {
       ...defaults,
       ...parsed,
