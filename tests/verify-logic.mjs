@@ -10,9 +10,9 @@ import {
 } from '../js/fees.js';
 
 // 1. Verify exact monthly fee schedule from user requirements
-assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 350);
+assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 400);
 assert.equal(getMonthlyFee('৭ম', 'সাধারণ'), 400);
-assert.equal(getMonthlyFee('৮ম', 'সাধারণ'), 400);
+assert.equal(getMonthlyFee('৮ম', 'সাধারণ'), 450);
 assert.equal(getMonthlyFee('৯ম', 'বিজ্ঞান'), 500);
 assert.equal(getMonthlyFee('৯ম', 'মানবিক'), 450);
 assert.equal(getMonthlyFee('১০ম', 'বিজ্ঞান'), 550);

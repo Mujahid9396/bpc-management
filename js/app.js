@@ -28,6 +28,8 @@ import {
   sendMonthlyAttendanceSmsViaGas,
   syncStudentToSheet,
   deleteStudentFromSheet,
+  updateStudentStatusInSheet,
+  pullStudentsFromSheet,
   syncAttendanceToSheet,
   pullAttendanceFromSheet,
   pullMonthAttendanceFromSheet,
@@ -210,10 +212,15 @@ function setupAdmissionHandlers() {
       document.getElementById('adm-send-sms').checked = true;
       syncAdmissionFeePreview();
 
-      // Background integrations: Google Sheets + BulkSMSBD via GAS
-      syncStudentToSheet(student).catch((err) =>
-        showToast(`Sheets সিঙ্ক সতর্কতা: ${err.message}`, 'warning')
-      );
+      // Sync student to Google Sheet before global refresh so Sheet auto-sync stays consistent
+      try {
+        const sheetRes = await syncStudentToSheet(student);
+        if (sheetRes && !sheetRes.ok && !sheetRes.skipped) {
+          showToast(`Sheets সিঙ্ক সতর্কতা: ${sheetRes.message || 'অজানা'}`, 'warning');
+        }
+      } catch (err) {
+        showToast(`Sheets সিঙ্ক সতর্কতা: ${err.message}`, 'warning');
+      }
 
       if (sendSms) {
         try {
@@ -268,13 +275,49 @@ function setupAdmissionHandlers() {
   });
 
   document.getElementById('student-search-input').addEventListener('input', renderStudentsTable);
+  document.getElementById('student-status-filter').addEventListener('change', renderStudentsTable);
+  document.getElementById('btn-sync-students-sheet').addEventListener('click', async () => {
+    await syncStudentsFromGoogleSheet({ deleteMissing: true, silent: false });
+  });
+}
+
+async function syncStudentsFromGoogleSheet({ deleteMissing = true, silent = false } = {}) {
+  try {
+    const res = await pullStudentsFromSheet();
+    if (!res || !res.ok) {
+      if (!silent && res && !res.skipped) {
+        showToast((res && res.message) || 'Google Sheet থেকে শিক্ষার্থী আনা যায়নি।', 'warning');
+      }
+      return;
+    }
+
+    const sheetStudents = res.students || [];
+    const summary = await dbService.syncStudentsFromSheet(sheetStudents, {
+      deleteMissing: Boolean(deleteMissing && res.sheetExists),
+    });
+
+    if (summary.added > 0 || summary.updated > 0 || summary.deleted > 0) {
+      await refreshAllViews({ skipInitialSync: true });
+    }
+    if (!silent) {
+      showToast(
+        `Sheet সিঙ্ক সম্পন্ন: নতুন ${summary.added} জন, আপডেট ${summary.updated} জন, মুছে ফেলা ${summary.deleted} জন।`,
+        'success'
+      );
+    }
+  } catch (err) {
+    if (!silent) showToast(`শিক্ষার্থী সিঙ্ক ত্রুটি: ${err.message}`, 'error');
+  }
 }
 
 function renderStudentsTable() {
   const tbody = document.getElementById('students-tbody');
   const q = (document.getElementById('student-search-input').value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('student-status-filter').value || 'Active';
 
   const filtered = cachedStudents.filter((s) => {
+    const stStatus = String(s.status || 'Active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
+    if (statusFilter !== 'all' && stStatus !== statusFilter) return false;
     if (!q) return true;
     return (
       String(s.studentId).toLowerCase().includes(q) ||
@@ -285,7 +328,7 @@ function renderStudentsTable() {
   });
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="6">কোনো শিক্ষার্থী পাওয়া যায়নি।</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7">কোনো শিক্ষার্থী পাওয়া যায়নি।</td></tr>';
     return;
   }
 
@@ -294,6 +337,12 @@ function renderStudentsTable() {
       const displayPhone = String(s.guardianPhoneLocal || s.guardianPhone || '')
         .replace(/^880/, '0')
         .replace(/^00/, '0');
+      const isInactive = String(s.status || 'Active').toLowerCase() === 'inactive';
+      const statusBadge = isInactive
+        ? '<span class="badge badge-unpaid">Inactive</span>'
+        : '<span class="badge badge-paid">Active</span>';
+      const toggleLabel = isInactive ? 'Active করুন' : 'Inactive করুন';
+      const nextStatus = isInactive ? 'Active' : 'Inactive';
       return `
       <tr>
         <td><strong>${escapeHtml(s.studentId)}</strong></td>
@@ -301,9 +350,11 @@ function renderStudentsTable() {
         <td>${escapeHtml(s.classGroupLabel)}</td>
         <td>${escapeHtml(s.guardianName)}<br><small>${escapeHtml(displayPhone)}</small></td>
         <td><strong>${Number(s.monthlyFee)} ৳</strong></td>
-        <td>
+        <td>${statusBadge}</td>
+        <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" data-action="qr" data-id="${escapeHtml(s.studentId)}">QR কার্ড</button>
           <button class="btn btn-primary btn-sm" data-action="pay" data-id="${escapeHtml(s.studentId)}">বেতন</button>
+          <button class="btn btn-outline btn-sm" data-action="toggle-status" data-next="${nextStatus}" data-id="${escapeHtml(s.studentId)}">${toggleLabel}</button>
           <button class="btn btn-danger btn-sm" data-action="delete" data-id="${escapeHtml(s.studentId)}">মুছুন</button>
         </td>
       </tr>`;
@@ -321,9 +372,22 @@ function renderStudentsTable() {
         document.querySelector('.tab-btn[data-tab="fees"]').click();
         document.getElementById('fee-student-select').value = st.studentId;
         refreshFeeStudentSummary();
+      } else if (btn.dataset.action === 'toggle-status') {
+        const nextStatus = btn.dataset.next;
+        try {
+          await dbService.updateStudentStatus(st.studentId, nextStatus);
+          showToast(
+            `${st.name} (${st.studentId}) এখন ${nextStatus} করা হয়েছে।`,
+            'success'
+          );
+          updateStudentStatusInSheet(st.studentId, nextStatus).catch(() => {});
+          await refreshAllViews({ skipInitialSync: true });
+        } catch (err) {
+          showToast(`স্ট্যাটাস পরিবর্তনে ত্রুটি: ${err.message}`, 'error');
+        }
       } else if (btn.dataset.action === 'delete') {
         const confirmed = window.confirm(
-          `${st.name} (${st.studentId}) শিক্ষার্থীকে মুছে ফেলতে চান?\n(তাঁর মাসিক বেতন লেজার ও হাজিরা রেকর্ডও মুছে যাবে।)`
+          `${st.name} (${st.studentId}) শিক্ষার্থীকে স্থায়ীভাবে মুছে ফেলতে চান?\n(তাঁর মাসিক বেতন লেজার ও হাজিরা রেকর্ডও মুছে যাবে। চিরতরে না মুছে Inactive করতে চাইলে বাতিল করে "Inactive করুন" চাপুন।)`
         );
         if (!confirmed) return;
         try {
@@ -336,7 +400,7 @@ function renderStudentsTable() {
           }
           showToast(`শিক্ষার্থী মুছে ফেলা হয়েছে: ${st.name} (${st.studentId})`, 'success');
           deleteStudentFromSheet(st.studentId).catch(() => {});
-          await refreshAllViews();
+          await refreshAllViews({ skipInitialSync: true });
         } catch (err) {
           showToast(`ডিলিট করতে ত্রুটি: ${err.message}`, 'error');
         }
@@ -474,8 +538,25 @@ async function syncMonthAttendanceFromGoogleSheet(monthKey = getCurrentMonthKey(
       if (!silent) showToast(res.message || 'Sheet থেকে মাসের হাজিরা আনা যায়নি।', 'warning');
       return;
     }
-    const records = res.records || [];
-    const summary = await dbService.importAttendanceRecordsFromSheet(records, cachedStudents);
+    const sheetRecords = res.records || [];
+    const summary = await dbService.importAttendanceRecordsFromSheet(sheetRecords, cachedStudents);
+
+    // 2-way sync: push any website-only attendance records for this month that aren't in Sheet yet
+    const sheetKeys = new Set(sheetRecords.map((r) => `${r.date}_${r.studentId}`));
+    const webMonthRecords = await dbService.getAttendanceByMonth(monthKey);
+    let pushed = 0;
+    for (const w of webMonthRecords) {
+      const k = `${w.date}_${w.studentId}`;
+      if (!sheetKeys.has(k)) {
+        try {
+          const pushRes = await syncAttendanceToSheet(w);
+          if (pushRes && pushRes.ok && !pushRes.skipped) pushed++;
+        } catch {
+          // ignore individual push errors
+        }
+      }
+    }
+
     await Promise.all([
       refreshAttendanceTable(),
       refreshMonthlySummaryView(),
@@ -483,7 +564,7 @@ async function syncMonthAttendanceFromGoogleSheet(monthKey = getCurrentMonthKey(
     ]);
     if (!silent) {
       showToast(
-        `${res.tabName || monthKey} শিট থেকে মোট ${records.length}টি হাজিরার মধ্যে ${summary.imported}টি নতুন ও ${summary.updated}টি আপডেট হয়েছে!`,
+        `${res.tabName || monthKey} ২-ওয়ে সিঙ্ক সম্পন্ন: Sheet→ওয়েব নতুন ${summary.imported}টি (আপডেট ${summary.updated}টি), ওয়েব→Sheet ${pushed}টি।`,
         'success'
       );
     }
@@ -1046,22 +1127,25 @@ function setupSettingsHandlers() {
 
 // ---------- GLOBAL REFRESH ----------
 
-async function refreshAllViews() {
+async function refreshAllViews({ skipInitialSync = false } = {}) {
   cachedStudents = await dbService.getStudents();
 
-  // Populate Fee Student Dropdown
+  // Populate Fee Student Dropdown (Active students first)
   const selectEl = document.getElementById('fee-student-select');
   const prevVal = selectEl.value;
-  if (!cachedStudents.length) {
-    selectEl.innerHTML = '<option value="">প্রথমে শিক্ষার্থী ভর্তি করুন</option>';
+  const activeForFees = cachedStudents.filter(
+    (s) => String(s.status || 'Active').toLowerCase() !== 'inactive'
+  );
+  if (!activeForFees.length) {
+    selectEl.innerHTML = '<option value="">সক্রিয় শিক্ষার্থী নেই</option>';
   } else {
-    selectEl.innerHTML = cachedStudents
+    selectEl.innerHTML = activeForFees
       .map(
         (s) =>
           `<option value="${escapeHtml(s.studentId)}">${escapeHtml(s.studentId)} — ${escapeHtml(s.name)} (${escapeHtml(s.classGroupLabel)})</option>`
       )
       .join('');
-    if (prevVal && cachedStudents.some((s) => s.studentId === prevVal)) {
+    if (prevVal && activeForFees.some((s) => s.studentId === prevVal)) {
       selectEl.value = prevVal;
     }
   }
@@ -1077,11 +1161,12 @@ async function refreshAllViews() {
     refreshSmsLogsTable(),
   ]);
 
-  if (!initialSheetMonthSynced) {
+  if (!skipInitialSync && !initialSheetMonthSynced) {
     initialSheetMonthSynced = true;
     const cfg = getRuntimeConfig();
     if (cfg.gasWebAppUrl) {
-      syncMonthAttendanceFromGoogleSheet(getCurrentMonthKey(), { silent: true });
+      await syncStudentsFromGoogleSheet({ deleteMissing: true, silent: true });
+      await syncMonthAttendanceFromGoogleSheet(getCurrentMonthKey(), { silent: true });
     }
   }
 }

@@ -83,6 +83,16 @@ export async function deleteStudentFromSheet(studentId) {
   return postToGas('deleteStudent', { studentId });
 }
 
+export async function updateStudentStatusInSheet(studentId, status) {
+  const cfg = getRuntimeConfig();
+  if (!cfg.autoSheetSync) return { ok: true, skipped: true };
+  return postToGas('updateStudentStatus', { studentId, status });
+}
+
+export async function pullStudentsFromSheet() {
+  return postToGas('pullStudents', {});
+}
+
 export async function syncAttendanceToSheet(attendance) {
   const cfg = getRuntimeConfig();
   if (!cfg.autoSheetSync) return { ok: true, skipped: true };

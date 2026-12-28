@@ -293,6 +293,149 @@ export class CoachingDatabase {
     return true;
   }
 
+  async updateStudentStatus(studentId, nextStatus) {
+    const id = String(studentId || '').trim();
+    const status = String(nextStatus || '').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
+    if (!id) throw new Error('সঠিক শিক্ষার্থী আইডি পাওয়া যায়নি।');
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.students[id]) throw new Error('শিক্ষার্থী পাওয়া যায়নি।');
+      store.students[id].status = status;
+      store.students[id].updatedAtIso = new Date().toISOString();
+      saveDemoStore(store);
+      return store.students[id];
+    }
+
+    await updateDoc(doc(this.db, 'students', id), {
+      status,
+      updatedAtIso: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+    return { studentId: id, status };
+  }
+
+  /**
+   * Synchronize Firestore/DemoStore students with Google Sheet `Students` tab:
+   * - Adds any student admitted directly via Google Sheets (`AdmissionForm.html`)
+   * - Updates Status (Active/Inactive), class/group, phone, etc.
+   * - Deletes students removed from Google Sheet when `deleteMissing` is true
+   */
+  async syncStudentsFromSheet(sheetStudents, { deleteMissing = true } = {}) {
+    if (!Array.isArray(sheetStudents)) return { added: 0, updated: 0, deleted: 0 };
+
+    const existingList = await this.getStudents();
+    const existingMap = new Map(existingList.map((s) => [String(s.studentId).trim(), s]));
+    const sheetIds = new Set();
+
+    let added = 0;
+    let updated = 0;
+    let deleted = 0;
+
+    const normalizedRows = [];
+    for (const raw of sheetStudents) {
+      const studentId = String(raw.studentId || '').trim();
+      if (!studentId) continue;
+      sheetIds.add(studentId);
+
+      const classCode = normalizeClassValue(raw.classCode || '৬ষ্ঠ');
+      const groupCode = normalizeGroupForClass(classCode, raw.groupCode || 'সাধারণ');
+      let monthlyFee = Number(raw.monthlyFee || 0);
+      if (!monthlyFee) {
+        try {
+          monthlyFee = getMonthlyFee(classCode, groupCode);
+        } catch {
+          monthlyFee = 0;
+        }
+      }
+      const normalizedPhone = normalizeBdPhone(raw.guardianPhone) || String(raw.guardianPhone || '').trim();
+      const guardianPhoneLocal = normalizedPhone.startsWith('880')
+        ? normalizedPhone.slice(2)
+        : normalizedPhone;
+      const status = String(raw.status || 'Active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
+
+      const prev = existingMap.get(studentId);
+      const merged = {
+        studentId,
+        qrToken: (prev && prev.qrToken) || studentId,
+        name: String(raw.name || (prev && prev.name) || studentId).trim(),
+        guardianName: String(raw.guardianName || (prev && prev.guardianName) || '').trim(),
+        guardianPhone: normalizedPhone,
+        guardianPhoneLocal,
+        classCode,
+        groupCode,
+        classGroupLabel: formatClassGroupBn(classCode, groupCode),
+        monthlyFee,
+        batchName: (prev && prev.batchName) || 'সকাল ব্যাচ',
+        rollNo: (prev && prev.rollNo) || '',
+        admissionDate: String(raw.admissionDate || (prev && prev.admissionDate) || getTodayDateKey()),
+        admissionFee: Number((prev && prev.admissionFee) || 0),
+        notes: String(raw.notes ?? (prev && prev.notes) ?? '').trim(),
+        status,
+        createdBy: (prev && prev.createdBy) || 'google-sheet',
+        createdAtIso: (prev && prev.createdAtIso) || new Date().toISOString(),
+        updatedAtIso: new Date().toISOString(),
+      };
+
+      if (!prev) {
+        added++;
+        normalizedRows.push({ type: 'add', data: merged });
+      } else if (
+        prev.name !== merged.name ||
+        prev.status !== merged.status ||
+        prev.classCode !== merged.classCode ||
+        prev.groupCode !== merged.groupCode ||
+        Number(prev.monthlyFee) !== Number(merged.monthlyFee) ||
+        prev.guardianPhone !== merged.guardianPhone
+      ) {
+        updated++;
+        normalizedRows.push({ type: 'update', data: merged });
+      }
+    }
+
+    const toDeleteIds = deleteMissing
+      ? existingList.map((s) => s.studentId).filter((id) => !sheetIds.has(id))
+      : [];
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      for (const op of normalizedRows) {
+        store.students[op.data.studentId] = op.data;
+      }
+      for (const id of toDeleteIds) {
+        delete store.students[id];
+        for (const k of Object.keys(store.fee_ledgers)) {
+          if (store.fee_ledgers[k].studentId === id) delete store.fee_ledgers[k];
+        }
+        for (const k of Object.keys(store.attendance)) {
+          if (store.attendance[k].studentId === id) delete store.attendance[k];
+        }
+        deleted++;
+      }
+      saveDemoStore(store);
+      return { added, updated, deleted };
+    }
+
+    for (let i = 0; i < normalizedRows.length; i += 400) {
+      const batch = writeBatch(this.db);
+      for (const op of normalizedRows.slice(i, i + 400)) {
+        batch.set(
+          doc(this.db, 'students', op.data.studentId),
+          { ...op.data, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+    }
+
+    for (const id of toDeleteIds) {
+      await this.deleteStudent(id);
+      deleted++;
+    }
+
+    return { added, updated, deleted };
+  }
+
   // ---------- QR ATTENDANCE ----------
 
   async recordAttendance(student, markedBy = 'scanner', now = new Date()) {

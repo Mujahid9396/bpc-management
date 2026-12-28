@@ -218,6 +218,12 @@ function doPost(e) {
       case 'syncStudent':
         return jsonOut_(syncStudentFromWeb_(req.student));
 
+      case 'pullStudents':
+        return jsonOut_(pullAllStudentsFromSheet_());
+
+      case 'updateStudentStatus':
+        return jsonOut_(updateStudentStatusFromWeb_(req.studentId, req.status));
+
       case 'deleteStudent':
         return jsonOut_(deleteStudentFromWeb_(req.studentId));
 
@@ -351,12 +357,75 @@ function deleteStudentFromWeb_(studentId) {
   var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
   var deleted = false;
   for (var i = ids.length - 1; i >= 0; i--) {
-    if (String(ids[i] || '').trim() === id) {
+    if (String(ids[i] || '').trim().toUpperCase() === id.toUpperCase()) {
       sheet.deleteRow(i + 2);
       deleted = true;
     }
   }
   return { ok: true, deleted: deleted };
+}
+
+function updateStudentStatusFromWeb_(studentId, status) {
+  var id = String(studentId || '').trim().toUpperCase();
+  if (!id) return { ok: false, message: 'Invalid studentId' };
+  var nextStatus = String(status || '').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
+  var sheet = setupStudentsSheetAndRules();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: false, message: 'Students sheet is empty' };
+
+  var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+  var idx = ids.findIndex(function(v) { return String(v || '').trim().toUpperCase() === id; });
+  if (idx === -1) return { ok: false, message: id + ' not found in Students sheet' };
+
+  sheet.getRange(idx + 2, 7).setValue(nextStatus);
+  return { ok: true, studentId: id, status: nextStatus };
+}
+
+function pullAllStudentsFromSheet_() {
+  var sheet = getTargetSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return { ok: true, sheetExists: true, students: [] };
+  }
+
+  var numCols = Math.max(sheet.getLastColumn(), 10);
+  var rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+  var students = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var sid = String(r[0] || '').trim();
+    var name = String(r[1] || '').trim();
+    if (!sid || !name) continue;
+
+    var cls = String(r[2] || '').trim();
+    var grp = String(r[9] || 'সাধারণ').trim();
+    if (['৬ষ্ঠ', '৭ম', '৮ম'].indexOf(cls) !== -1) grp = 'সাধারণ';
+
+    var admVal = r[5];
+    var admDate = '';
+    if (admVal instanceof Date && !isNaN(admVal.getTime())) {
+      admDate = Utilities.formatDate(admVal, 'Asia/Dhaka', 'yyyy-MM-dd');
+    } else if (admVal) {
+      admDate = String(admVal).trim();
+    }
+
+    students.push({
+      studentId: sid,
+      name: name,
+      classCode: cls,
+      groupCode: grp,
+      monthlyFee: getStandardMonthlyFee_(cls, grp),
+      guardianName: String(r[3] || '').trim(),
+      guardianPhone: normalizePhone_(r[4] || ''),
+      admissionDate: admDate,
+      status: String(r[6] || 'Active').trim() === 'Inactive' ? 'Inactive' : 'Active',
+      notes: String(r[7] || '').trim(),
+      qrUrl: String(r[8] || '').trim()
+    });
+  }
+
+  return { ok: true, sheetExists: true, students: students };
 }
 
 function generateClassStudentId_(sheet, studentClass, year) {
@@ -431,7 +500,7 @@ function getOrCreateQrFolder_() {
 // ==================== MONTHLY MATRIX ATTENDANCE ====================
 
 function getCurrentYearMonth_() {
-  var tz = Session.getScriptTimeZone() || 'Asia/Dhaka';
+  var tz = 'Asia/Dhaka';
   var now = new Date();
   return {
     year: Number(Utilities.formatDate(now, tz, 'yyyy')),
@@ -443,8 +512,12 @@ function getCurrentYearMonth_() {
 }
 
 function getMonthTabName_(year, month) {
-  var d = new Date(Number(year), Number(month) - 1, 1);
-  return Utilities.formatDate(d, Session.getScriptTimeZone() || 'Asia/Dhaka', 'MMM-yyyy');
+  var shortMonths = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+  var idx = Number(month) - 1;
+  return (shortMonths[idx] || 'Jan') + '-' + Number(year);
 }
 
 function createMonthSheet(year, month) {
@@ -522,7 +595,7 @@ function syncStudentsToMonthSheet_(ss, sh, year, month) {
   if (existingLastRow >= 2) {
     var existingData = sh.getRange(2, 1, existingLastRow - 1, totalCols).getValues();
     for (var r = 0; r < existingData.length; r++) {
-      var eid = String(existingData[r][0] || '').trim();
+      var eid = String(existingData[r][0] || '').trim().toUpperCase();
       if (eid) existingMap[eid] = existingData[r];
     }
   }
@@ -530,7 +603,7 @@ function syncStudentsToMonthSheet_(ss, sh, year, month) {
   var finalRows = [];
   for (var i = 0; i < activeStudents.length; i++) {
     var st = activeStudents[i];
-    var prev = existingMap[st.id];
+    var prev = existingMap[String(st.id).trim().toUpperCase()];
     if (prev) {
       prev[0] = st.id;
       prev[1] = st.name;
@@ -715,8 +788,9 @@ function markPresentInCurrentMonth(rawIdOrQr) {
   if (!studentId) return { ok: false, msg: 'অবৈধ QR কোড।' };
 
   var cur = getCurrentYearMonth_();
-  if (cur.hour > CONFIG.CUTOFF_HOUR || (cur.hour === CONFIG.CUTOFF_HOUR && cur.minute > CONFIG.CUTOFF_MINUTE)) {
-    return { ok: false, msg: studentId + ' — সন্ধ্যা ৬:০০টার পর স্ক্যান গ্রহণযোগ্য নয়।' };
+  var cutoffHour = Number(getProp_('ATTENDANCE_CUTOFF_HOUR', String(CONFIG.CUTOFF_HOUR)));
+  if (cutoffHour < 24 && (cur.hour > cutoffHour || (cur.hour === cutoffHour && cur.minute > CONFIG.CUTOFF_MINUTE))) {
+    return { ok: false, msg: studentId + ' — সন্ধ্যা ' + cutoffHour + ':০০টার পর স্ক্যান গ্রহণযোগ্য নয়।' };
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -841,9 +915,9 @@ function getStandardMonthlyFee_(className, groupName) {
   var cls = String(className || '').trim();
   var grp = String(groupName || '').trim();
 
-  if (cls === '৬ষ্ঠ' || cls === '6') return 350;
+  if (cls === '৬ষ্ঠ' || cls === '6') return 400;
   if (cls === '৭ম' || cls === '7') return 400;
-  if (cls === '৮ম' || cls === '8') return 400;
+  if (cls === '৮ম' || cls === '8') return 450;
 
   if (cls === '৯ম' || cls === '9') {
     if (/মানবিক|arts|humanities/i.test(grp)) return 450;
@@ -873,9 +947,9 @@ function setupFeeModuleSheets() {
   rateSh.clear();
   rateSh.appendRow(['Class', 'Group', 'Monthly_Fee']);
   var rates = [
-    ['৬ষ্ঠ', 'সাধারণ', 350],
+    ['৬ষ্ঠ', 'সাধারণ', 400],
     ['৭ম', 'সাধারণ', 400],
-    ['৮ম', 'সাধারণ', 400],
+    ['৮ম', 'সাধারণ', 450],
     ['৯ম', 'বিজ্ঞান', 500],
     ['৯ম', 'মানবিক', 450],
     ['১০ম', 'বিজ্ঞান', 550],
