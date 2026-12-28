@@ -25,7 +25,6 @@ export function renderStudentIdCard(containerEl, student) {
           <div class="id-row"><span>আইডি:</span> <strong>${escapeHtml(student.studentId)}</strong></div>
           <div class="id-row"><span>নাম:</span> <strong>${escapeHtml(student.name)}</strong></div>
           <div class="id-row"><span>শ্রেণি:</span> <strong>${escapeHtml(student.classGroupLabel)}</strong></div>
-          <div class="id-row"><span>ব্যাচ:</span> <strong>${escapeHtml(student.batchName || '-')}</strong></div>
           <div class="id-row"><span>অভিভাবক:</span> <strong>${escapeHtml(displayPhone)}</strong></div>
         </div>
         <div class="id-card-qr-box">
