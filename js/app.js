@@ -40,7 +40,7 @@ import {
 } from './gas-client.js';
 
 import { renderStudentIdCard, downloadIdCardPng, playBeep, QrAttendanceScanner } from './qr-attendance.js';
-import { generateReceiptPdf } from './pdf-receipt.js';
+import { generateReceiptPdf, generateAnnualStatementPdf } from './pdf-receipt.js';
 
 let dbService = new CoachingDatabase(null);
 let firebaseCtx = { mode: 'demo', auth: null, db: null };
@@ -354,6 +354,7 @@ function renderStudentsTable() {
         <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" data-action="qr" data-id="${escapeHtml(s.studentId)}">QR কার্ড</button>
           <button class="btn btn-primary btn-sm" data-action="pay" data-id="${escapeHtml(s.studentId)}">বেতন</button>
+          <button class="btn btn-outline btn-sm" data-action="annual-report" data-id="${escapeHtml(s.studentId)}">রিপোর্ট PDF</button>
           <button class="btn btn-outline btn-sm" data-action="toggle-status" data-next="${nextStatus}" data-id="${escapeHtml(s.studentId)}">${toggleLabel}</button>
           <button class="btn btn-danger btn-sm" data-action="delete" data-id="${escapeHtml(s.studentId)}">মুছুন</button>
         </td>
@@ -372,6 +373,9 @@ function renderStudentsTable() {
         document.querySelector('.tab-btn[data-tab="fees"]').click();
         document.getElementById('fee-student-select').value = st.studentId;
         refreshFeeStudentSummary();
+      } else if (btn.dataset.action === 'annual-report') {
+        const curYear = new Date().getFullYear();
+        await openStudentAnnualReport(st, curYear, { autoDownload: true });
       } else if (btn.dataset.action === 'toggle-status') {
         const nextStatus = btn.dataset.next;
         try {
@@ -744,6 +748,57 @@ function setupFeeHandlers() {
     });
   });
 
+  // Annual Payment History Report handlers
+  const reportYearEl = document.getElementById('report-year-input');
+  reportYearEl.value = String(new Date().getFullYear());
+
+  document.getElementById('btn-annual-pdf-download').addEventListener('click', async () => {
+    const sid = document.getElementById('report-student-select').value;
+    const yr = Number(reportYearEl.value) || new Date().getFullYear();
+    const st = cachedStudents.find((s) => s.studentId === sid);
+    if (!st) {
+      showToast('অনুগ্রহ করে একজন শিক্ষার্থী নির্বাচন করুন।', 'error');
+      return;
+    }
+    await openStudentAnnualReport(st, yr, { autoDownload: true });
+  });
+
+  document.getElementById('btn-annual-pdf-preview').addEventListener('click', async () => {
+    const sid = document.getElementById('report-student-select').value;
+    const yr = Number(reportYearEl.value) || new Date().getFullYear();
+    const st = cachedStudents.find((s) => s.studentId === sid);
+    if (!st) {
+      showToast('অনুগ্রহ করে একজন শিক্ষার্থী নির্বাচন করুন।', 'error');
+      return;
+    }
+    await openStudentAnnualReport(st, yr, { autoDownload: false });
+  });
+
+  document.getElementById('btn-close-annual-modal').addEventListener('click', () => {
+    document.getElementById('annual-report-modal').classList.remove('open');
+  });
+
+  document.getElementById('modal-report-year').addEventListener('change', async (e) => {
+    const modal = document.getElementById('annual-report-modal');
+    const sid = modal.dataset.studentId;
+    const st = cachedStudents.find((s) => s.studentId === sid);
+    if (st) {
+      await openStudentAnnualReport(st, Number(e.target.value) || new Date().getFullYear(), {
+        autoDownload: false,
+      });
+    }
+  });
+
+  document.getElementById('btn-modal-download-annual-pdf').addEventListener('click', async () => {
+    const modal = document.getElementById('annual-report-modal');
+    const sid = modal.dataset.studentId;
+    const yr = Number(document.getElementById('modal-report-year').value) || new Date().getFullYear();
+    const st = cachedStudents.find((s) => s.studentId === sid);
+    if (st) {
+      await openStudentAnnualReport(st, yr, { autoDownload: true });
+    }
+  });
+
   // Ledger Edit Modal handlers
   const updateEditPreview = () => {
     const fee = Number(document.getElementById('edit-ledger-monthly-fee').value || 0);
@@ -811,6 +866,26 @@ function openLedgerEditModal(ledger) {
   document.getElementById('ledger-edit-modal').classList.add('open');
 }
 
+async function openStudentAnnualReport(student, year, { autoDownload = true } = {}) {
+  const modal = document.getElementById('annual-report-modal');
+  const host = document.getElementById('annual-report-host');
+  const yrInput = document.getElementById('modal-report-year');
+  modal.dataset.studentId = student.studentId;
+  yrInput.value = String(year);
+  modal.classList.add('open');
+
+  try {
+    host.innerHTML = '<p style="color:var(--muted);">রিপোর্ট তৈরি হচ্ছে...</p>';
+    const report = await dbService.getStudentAnnualPaymentReport(student, year);
+    const res = await generateAnnualStatementPdf(report, host, { autoDownload });
+    if (autoDownload && res && res.fileName) {
+      showToast(`বার্ষিক পেমেন্ট PDF ডাউনলোড হয়েছে: ${res.fileName}`, 'success');
+    }
+  } catch (err) {
+    showToast(`রিপোর্ট তৈরি ত্রুটি: ${err.message}`, 'error');
+  }
+}
+
 async function refreshLedgersTable() {
   const monthKey = document.getElementById('ledger-month-filter').value || getCurrentMonthKey();
   const ledgers = await dbService.getAllLedgersForMonth(monthKey);
@@ -847,6 +922,7 @@ async function refreshLedgersTable() {
               : ''
           }
           <button class="btn btn-outline btn-sm" data-edit-ledger="${escapeHtml(l.studentId)}">ইডিট</button>
+          <button class="btn btn-outline btn-sm" data-annual-student="${escapeHtml(l.studentId)}">বার্ষিক PDF</button>
         </td>
       </tr>`;
     })
@@ -865,6 +941,14 @@ async function refreshLedgersTable() {
     btn.addEventListener('click', () => {
       const target = ledgers.find((x) => x.studentId === btn.dataset.editLedger);
       if (target) openLedgerEditModal(target);
+    });
+  });
+
+  tbody.querySelectorAll('button[data-annual-student]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const st = cachedStudents.find((x) => x.studentId === btn.dataset.annualStudent);
+      const yr = Number(String(monthKey).slice(0, 4)) || new Date().getFullYear();
+      if (st) await openStudentAnnualReport(st, yr, { autoDownload: true });
     });
   });
 }
@@ -1147,6 +1231,23 @@ async function refreshAllViews({ skipInitialSync = false } = {}) {
       .join('');
     if (prevVal && activeForFees.some((s) => s.studentId === prevVal)) {
       selectEl.value = prevVal;
+    }
+  }
+
+  // Populate Annual Report Student Dropdown (includes Inactive too so past history is always accessible)
+  const reportSel = document.getElementById('report-student-select');
+  const prevReportVal = reportSel.value;
+  if (!cachedStudents.length) {
+    reportSel.innerHTML = '<option value="">কোনো শিক্ষার্থী নেই</option>';
+  } else {
+    reportSel.innerHTML = cachedStudents
+      .map(
+        (s) =>
+          `<option value="${escapeHtml(s.studentId)}">${escapeHtml(s.studentId)} — ${escapeHtml(s.name)} (${escapeHtml(s.classGroupLabel)})</option>`
+      )
+      .join('');
+    if (prevReportVal && cachedStudents.some((s) => s.studentId === prevReportVal)) {
+      reportSel.value = prevReportVal;
     }
   }
 

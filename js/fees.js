@@ -182,13 +182,134 @@ export function getTodayDateKey(date = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+export const BANGLA_MONTHS = [
+  'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+  'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
+];
+
 export function formatMonthBn(monthKey) {
-  const months = [
-    'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
-    'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
-  ];
   const [y, m] = String(monthKey || '').split('-');
   const idx = Number(m) - 1;
   if (!y || idx < 0 || idx > 11) return monthKey;
-  return `${months[idx]} ${y}`;
+  return `${BANGLA_MONTHS[idx]} ${y}`;
+}
+
+function normalizeAdmissionMonthKey(rawDate) {
+  const s = String(rawDate || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}/.test(s)) return s.slice(0, 7);
+  const parts = s.split(/[\/\-]/);
+  if (parts.length === 3 && parts[2].length === 4) {
+    const m = String(Number(parts[0])).padStart(2, '0');
+    return `${parts[2]}-${m}`;
+  }
+  return '';
+}
+
+/**
+ * Build a 12-month (Jan–Dec) payment statement for a student in a given year.
+ */
+export function buildAnnualPaymentSummary({
+  student,
+  year,
+  ledgers = [],
+  payments = [],
+  currentMonthKey = getCurrentMonthKey(),
+}) {
+  const targetYear = String(year || new Date().getFullYear());
+  const defaultFee = Number(
+    student.monthlyFee || getMonthlyFee(student.classCode, student.groupCode)
+  );
+  const admissionMonth = normalizeAdmissionMonthKey(student.admissionDate);
+  const isInactive = String(student.status || 'Active').toLowerCase() === 'inactive';
+
+  const ledgerByMonth = new Map();
+  for (const l of ledgers) {
+    if (String(l.monthKey || '').startsWith(`${targetYear}-`)) {
+      ledgerByMonth.set(l.monthKey, l);
+    }
+  }
+
+  const paymentsByMonth = new Map();
+  for (const p of payments) {
+    const mk = String(p.monthKey || '');
+    if (!mk.startsWith(`${targetYear}-`)) continue;
+    if (!paymentsByMonth.has(mk)) paymentsByMonth.set(mk, []);
+    paymentsByMonth.get(mk).push(p);
+  }
+
+  for (const arr of paymentsByMonth.values()) {
+    arr.sort((a, b) => String(a.paidAtIso || a.paidDate || '').localeCompare(String(b.paidAtIso || b.paidDate || '')));
+  }
+
+  let totalBilled = 0;
+  let totalPaid = 0;
+  let totalDue = 0;
+  let totalReceipts = 0;
+
+  const months = BANGLA_MONTHS.map((monthNameBn, idx) => {
+    const monthNum = String(idx + 1).padStart(2, '0');
+    const monthKey = `${targetYear}-${monthNum}`;
+    const ledger = ledgerByMonth.get(monthKey) || null;
+    const monthPayments = paymentsByMonth.get(monthKey) || [];
+    totalReceipts += monthPayments.length;
+
+    const beforeAdmission = Boolean(admissionMonth && monthKey < admissionMonth);
+    const isFuture = Boolean(currentMonthKey && monthKey > currentMonthKey);
+
+    let applicable = true;
+    if (!ledger && monthPayments.length === 0) {
+      if (beforeAdmission || isFuture || isInactive) {
+        applicable = false;
+      }
+    }
+
+    if (!applicable) {
+      return {
+        monthKey,
+        monthNameBn,
+        applicable: false,
+        noteBn: beforeAdmission ? 'ভর্তির পূর্বে' : isInactive ? 'Inactive' : 'আসন্ন মাস',
+        monthlyFee: 0,
+        paidAmount: 0,
+        dueAmount: 0,
+        status: 'na',
+        payments: [],
+      };
+    }
+
+    const paidFromReceipts = monthPayments.reduce((s, p) => s + Number(p.paidNow || 0), 0);
+    const monthlyFee = ledger ? Number(ledger.monthlyFee || 0) : defaultFee;
+    const paidAmount = ledger ? Number(ledger.paidAmount || 0) : paidFromReceipts;
+    const dueAmount = ledger ? Number(ledger.dueAmount ?? Math.max(0, monthlyFee - paidAmount)) : Math.max(0, monthlyFee - paidAmount);
+    const status = dueAmount === 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
+
+    totalBilled += monthlyFee;
+    totalPaid += paidAmount;
+    totalDue += dueAmount;
+
+    return {
+      monthKey,
+      monthNameBn,
+      applicable: true,
+      noteBn: '',
+      monthlyFee,
+      paidAmount,
+      dueAmount,
+      status,
+      payments: monthPayments,
+    };
+  });
+
+  return {
+    student,
+    year: targetYear,
+    months,
+    totals: {
+      totalBilled,
+      totalPaid,
+      totalDue,
+      totalReceipts,
+    },
+  };
 }

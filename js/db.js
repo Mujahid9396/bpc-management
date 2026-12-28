@@ -30,6 +30,7 @@ import {
   extractStudentIdFromScan,
   normalizeBdPhone,
   applyPaymentToLedger,
+  buildAnnualPaymentSummary,
   getCurrentMonthKey,
   getTodayDateKey,
 } from './fees.js';
@@ -831,6 +832,42 @@ export class CoachingDatabase {
     const q = query(collection(this.db, 'payments'), orderBy('paidAtIso', 'desc'));
     const snap = await getDocs(q);
     return snap.docs.slice(0, limitCount).map((d) => d.data());
+  }
+
+  async getStudentAnnualPaymentReport(student, year = new Date().getFullYear()) {
+    const sid = String(student.studentId || '').trim();
+    const targetYear = String(year);
+    let ledgers = [];
+    let payments = [];
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      ledgers = Object.values(store.fee_ledgers).filter(
+        (l) => l.studentId === sid && String(l.monthKey || '').startsWith(`${targetYear}-`)
+      );
+      payments = Object.values(store.payments).filter(
+        (p) => p.studentId === sid && String(p.monthKey || '').startsWith(`${targetYear}-`)
+      );
+    } else {
+      const [ledgerSnap, paySnap] = await Promise.all([
+        getDocs(query(collection(this.db, 'fee_ledgers'), where('studentId', '==', sid))),
+        getDocs(query(collection(this.db, 'payments'), where('studentId', '==', sid))),
+      ]);
+      ledgers = ledgerSnap.docs
+        .map((d) => d.data())
+        .filter((l) => String(l.monthKey || '').startsWith(`${targetYear}-`));
+      payments = paySnap.docs
+        .map((d) => d.data())
+        .filter((p) => String(p.monthKey || '').startsWith(`${targetYear}-`));
+    }
+
+    return buildAnnualPaymentSummary({
+      student,
+      year: targetYear,
+      ledgers,
+      payments,
+      currentMonthKey: getCurrentMonthKey(),
+    });
   }
 
   /**

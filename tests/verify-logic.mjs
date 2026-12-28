@@ -7,6 +7,7 @@ import {
   extractStudentIdFromScan,
   normalizeBdPhone,
   applyPaymentToLedger,
+  buildAnnualPaymentSummary,
 } from '../js/fees.js';
 
 // 1. Verify exact monthly fee schedule from user requirements
@@ -72,5 +73,38 @@ assert.throws(() => {
 assert.throws(() => {
   applyPaymentToLedger({ monthlyFee: 550, previousPaid: 550, payNow: 50 });
 }, /সম্পূর্ণ বেতন ইতোমধ্যে পরিশোধ/);
+
+// 6. Verify 12-month Annual Payment History builder
+const annual = buildAnnualPaymentSummary({
+  student: {
+    studentId: 'STD-2026-1101',
+    name: 'মুজাহিদ',
+    classCode: 'পরীক্ষার্থী',
+    groupCode: 'বিজ্ঞান',
+    monthlyFee: 600,
+    admissionDate: '2026-10-01',
+    status: 'Active',
+  },
+  year: '2026',
+  currentMonthKey: '2026-12',
+  ledgers: [
+    { monthKey: '2026-10', monthlyFee: 600, paidAmount: 600, dueAmount: 0, status: 'paid' },
+    { monthKey: '2026-11', monthlyFee: 600, paidAmount: 400, dueAmount: 200, status: 'partial' },
+  ],
+  payments: [
+    { monthKey: '2026-10', paidDate: '2026-10-05', paidNow: 600, receiptNo: 'RCP-202610-0001' },
+    { monthKey: '2026-11', paidDate: '2026-11-08', paidNow: 250, receiptNo: 'RCP-202611-0001' },
+    { monthKey: '2026-11', paidDate: '2026-11-20', paidNow: 150, receiptNo: 'RCP-202611-0002' },
+  ],
+});
+assert.equal(annual.months.length, 12);
+assert.equal(annual.months[8].applicable, false); // Sept (before Oct admission)
+assert.equal(annual.months[9].status, 'paid'); // Oct
+assert.equal(annual.months[10].payments.length, 2); // Nov partial payments
+assert.equal(annual.months[11].dueAmount, 600); // Dec unbilled default due
+assert.equal(annual.totals.totalBilled, 1800);
+assert.equal(annual.totals.totalPaid, 1000);
+assert.equal(annual.totals.totalDue, 800);
+assert.equal(annual.totals.totalReceipts, 3);
 
 console.log('ALL_LOGIC_TESTS_PASSED');

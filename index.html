@@ -355,6 +355,26 @@
         </div>
 
         <div class="card">
+          <div class="card-title" style="flex-wrap:wrap;">
+            <span>শিক্ষার্থীর বার্ষিক পেমেন্ট হিস্ট্রি (সারা বছর — ১ পেজ PDF)</span>
+          </div>
+          <div class="form-grid" style="align-items:end;">
+            <div class="form-group">
+              <label for="report-student-select">শিক্ষার্থী নির্বাচন</label>
+              <select id="report-student-select"></select>
+            </div>
+            <div class="form-group">
+              <label for="report-year-input">সাল (Year)</label>
+              <input type="number" id="report-year-input" min="2020" max="2099" />
+            </div>
+            <div class="btn-row" style="margin-top:0;">
+              <button type="button" class="btn btn-primary" id="btn-annual-pdf-download">১-ক্লিকে PDF ডাউনলোড</button>
+              <button type="button" class="btn btn-outline" id="btn-annual-pdf-preview">প্রিভিউ দেখুন</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-title">
             <span>মাসিক বেতন ও বকেয়া লেজার</span>
             <input type="month" id="ledger-month-filter" style="max-width:170px;" />
@@ -543,6 +563,21 @@
           <button type="button" class="btn btn-outline" id="btn-close-ledger-modal">বাতিল</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Annual Payment Statement Modal -->
+  <div class="modal-backdrop" id="annual-report-modal">
+    <div class="modal-card" style="max-width:820px;">
+      <div class="card-title" style="flex-wrap:wrap;">
+        <span>শিক্ষার্থীর বার্ষিক পেমেন্ট হিস্ট্রি (১-পেজ PDF)</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="number" id="modal-report-year" min="2020" max="2099" style="width:95px;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-modal-download-annual-pdf">PDF ডাউনলোড</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-close-annual-modal">বন্ধ করুন</button>
+        </div>
+      </div>
+      <div id="annual-report-host"></div>
     </div>
   </div>
 
