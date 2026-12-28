@@ -205,7 +205,7 @@ function doPost(e) {
         return jsonOut_(handleAdmissionSmsApi_(req.student, req.coachingNameBn));
 
       case 'sendPaymentSms':
-        return jsonOut_(handlePaymentSmsApi_(req.payment, req.coachingNameBn));
+        return jsonOut_(handlePaymentSmsApi_(req.payment, req.coachingNameBn, req.coachingPhone));
 
       case 'sendMonthlyAttendanceSms':
         return jsonOut_(
@@ -1252,15 +1252,55 @@ function handleAdmissionSmsApi_(student, coachingNameBn) {
   return { ok: res.success, message: res.responseText, smsText: msg };
 }
 
-function handlePaymentSmsApi_(payment, coachingNameBn) {
+function toBanglaDigits_(input) {
+  var en = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+  var bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(input === undefined || input === null ? '' : input).replace(/[0-9]/g, function(d) {
+    return bn[en.indexOf(d)] || d;
+  });
+}
+
+function getShortStudentName_(fullName) {
+  var s = String(fullName || '').trim();
+  if (!s) return '';
+  var parts = s.split(/\s+/);
+  // Skip common Bengali/English prefixes (মো., মোঃ, Md., etc.) when followed by another name word
+  var prefixes = ['মো.', 'মোঃ', 'মোহাম্মদ', 'মুহাম্মদ', 'md.', 'md', 'muhammad', 'mohammad'];
+  if (parts.length > 1 && prefixes.indexOf(parts[0].toLowerCase()) !== -1) {
+    return parts[1];
+  }
+  return parts[0];
+}
+
+function handlePaymentSmsApi_(payment, coachingNameBn, coachingPhone) {
   if (!payment || !payment.guardianPhone) {
     return { ok: false, message: 'অভিভাবকের ফোন নম্বর পাওয়া যায়নি।' };
   }
   var org = coachingNameBn || getProp_('COACHING_NAME_BN', CONFIG.INSTITUTE_NAME);
+  var signatory = getProp_('SMS_SIGNATORY_NAME', 'মুজাহিদ');
+  var contactPhone = String(coachingPhone || getProp_('COACHING_CONTACT_PHONE', '01750091995')).trim();
+  if (contactPhone === '01700000000') contactPhone = '01750091995';
+
+  var now = new Date();
+  var curMonth = Utilities.formatDate(now, 'Asia/Dhaka', 'MM');
+  var curYear = Utilities.formatDate(now, 'Asia/Dhaka', 'yyyy');
+  var dateStrBn = toBanglaDigits_('10-' + curMonth + '-' + curYear);
+
+  var shortName = getShortStudentName_(payment.studentName);
+  var totalBill = Number(payment.monthlyFee || 0);
+  var totalPaid = payment.totalPaidAfter !== undefined ? Number(payment.totalPaidAfter) : Number(payment.paidNow || 0);
+  var dueAmount = Number(payment.dueAmount || 0);
+
   var msg =
-    org + ': ' + payment.studentName + ' (' + payment.studentId + ')-এর ' +
-    payment.monthKey + ' মাসের বেতন ' + payment.paidNow + ' টাকা জমা হয়েছে। ' +
-    'বকেয়া: ' + payment.dueAmount + ' টাকা। রসিদ: ' + payment.receiptNo;
+    shortName + '\n\n' +
+    dateStrBn + ' তারিখ পর্যন্ত\n' +
+    'মোট বিল ' + toBanglaDigits_(totalBill) + '\n' +
+    'পরিশোধ ' + toBanglaDigits_(totalPaid) + '\n' +
+    'বর্তমান বাকি ' + toBanglaDigits_(dueAmount) + '\n\n' +
+    signatory + '\n' +
+    org + '\n' +
+    'যোগাযোগ: ' + contactPhone;
+
   var res = sendBulkSmsBd_(payment.guardianPhone, msg);
   return { ok: res.success, message: res.responseText, smsText: msg };
 }

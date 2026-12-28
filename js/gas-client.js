@@ -27,6 +27,7 @@ async function postToGas(action, payload = {}) {
     clientToken: (cfg.gasClientToken || '').trim(),
     coachingNameBn: cfg.coachingNameBn,
     coachingNameEn: cfg.coachingNameEn,
+    coachingPhone: cfg.coachingPhone,
     ...payload,
   });
 
