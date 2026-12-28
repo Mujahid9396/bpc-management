@@ -1306,10 +1306,18 @@ function handlePaymentSmsApi_(payment, coachingNameBn, coachingPhone) {
 }
 
 function handleMonthlyAttendanceSmsApi_(monthKey, totalClassDays, studentsSummary, dryRun, coachingNameBn) {
-  var org = coachingNameBn || getProp_('COACHING_NAME_BN', CONFIG.INSTITUTE_NAME);
   if (!studentsSummary || !studentsSummary.length) {
     return { ok: false, message: 'কোনো শিক্ষার্থীর উপস্থিতির তথ্য নেই।' };
   }
+
+  var banglaMonths = {
+    1: 'জানুয়ারি', 2: 'ফেব্রুয়ারি', 3: 'মার্চ', 4: 'এপ্রিল',
+    5: 'মে', 6: 'জুন', 7: 'জুলাই', 8: 'আগস্ট',
+    9: 'সেপ্টেম্বর', 10: 'অক্টোবর', 11: 'নভেম্বর', 12: 'ডিসেম্বর'
+  };
+  var parts = String(monthKey || '').split('-');
+  var monthNum = parts.length === 2 ? Number(parts[1]) : getCurrentYearMonth_().month;
+  var banglaMonth = banglaMonths[monthNum] || '';
 
   var messages = [];
   for (var i = 0; i < studentsSummary.length; i++) {
@@ -1317,9 +1325,9 @@ function handleMonthlyAttendanceSmsApi_(monthKey, totalClassDays, studentsSummar
     var phone = normalizePhone_(row.guardianPhone);
     if (!phone) continue;
     var text =
-      org + ': ' + monthKey + ' মাসে ' + row.studentName + ' (' + row.studentId + ') ' +
-      'উপস্থিত ' + (row.presentDays || 0) + ' দিন, ' +
-      'অনুপস্থিত ' + (row.absentDays || 0) + ' দিন (' + (row.percentage || 0) + '%)।';
+      row.studentName + ' ' + banglaMonth + ' মাসে কোচিংয়ে\n' +
+      'উপস্থিত ' + (row.presentDays || 0) + ' দিন\n' +
+      'অনুপস্থিত ' + (row.absentDays || 0) + ' দিন';
     messages.push({ to: phone, message: text });
   }
 
