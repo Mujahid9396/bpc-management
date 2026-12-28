@@ -301,10 +301,22 @@ export function buildAnnualPaymentSummary({
     };
   });
 
+  const allPayments = payments
+    .filter(
+      (p) =>
+        String(p.paidDate || '').startsWith(`${targetYear}-`) ||
+        String(p.monthKey || '').startsWith(`${targetYear}-`)
+    )
+    .slice()
+    .sort((a, b) =>
+      String(a.paidDate || a.paidAtIso || '').localeCompare(String(b.paidDate || b.paidAtIso || ''))
+    );
+
   return {
     student,
     year: targetYear,
     months,
+    allPayments,
     totals: {
       totalBilled,
       totalPaid,

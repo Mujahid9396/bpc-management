@@ -155,51 +155,56 @@ export async function generateReceiptPdf(payment, previewHostEl, { autoDownload 
   return { fileName, pdfBase64 };
 }
 
+function formatDateDisplay(rawDate) {
+  const s = String(rawDate || '').trim();
+  if (!s) return '-';
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  return s;
+}
+
 export function buildAnnualStatementHtml(report) {
   const cfg = getRuntimeConfig();
   const st = report.student;
   const displayPhone = String(st.guardianPhoneLocal || st.guardianPhone || '')
     .replace(/^880/, '0')
     .replace(/^00/, '0');
+  const orgPhone =
+    cfg.coachingPhone && cfg.coachingPhone !== '01700000000'
+      ? cfg.coachingPhone
+      : '01750091995';
   const generatedAt = new Date().toLocaleDateString('en-GB');
+  const admissionDateText = formatDateDisplay(st.admissionDate);
 
-  const rowsHtml = report.months
-    .map((m) => {
-      if (!m.applicable) {
+  const paymentsList = Array.isArray(report.allPayments) ? report.allPayments : [];
+  const totalYearPaid = paymentsList.length
+    ? paymentsList.reduce((sum, p) => sum + Number(p.paidNow || 0), 0)
+    : Number(report.totals?.totalPaid || 0);
+
+  let rowsHtml = '';
+  if (paymentsList.length) {
+    rowsHtml = paymentsList
+      .map((p) => {
+        const dt = formatDateDisplay(p.paidDate || String(p.paidAtIso || '').slice(0, 10));
         return `
-        <tr class="row-na">
-          <td><strong>${escapeHtml(m.monthNameBn)}</strong></td>
-          <td colspan="5" style="color:#94a3b8;">${escapeHtml(m.noteBn)}</td>
+        <tr>
+          <td>${escapeHtml(dt)}</td>
+          <td style="text-align:right;"><strong>${Number(p.paidNow || 0)} ৳</strong></td>
         </tr>`;
-      }
-
-      const paymentDatesHtml = m.payments.length
-        ? m.payments
-            .map((p) => {
-              const dt = p.paidDate || String(p.paidAtIso || '').slice(0, 10);
-              return `<div><strong>${escapeHtml(dt)}</strong> — ${Number(p.paidNow)} ৳ <small>(${escapeHtml(p.receiptNo)}, ${escapeHtml(p.paymentMethod || 'Cash')})</small></div>`;
-            })
-            .join('')
-        : m.paidAmount > 0
-        ? '<small>সরাসরি লেজার আপডেট</small>'
-        : '<span style="color:#94a3b8;">—</span>';
-
-      const statusText =
-        m.status === 'paid' ? 'পরিশোধিত' : m.status === 'partial' ? 'আংশিক' : 'বকেয়া';
-      const statusCls =
-        m.status === 'paid' ? 'badge-paid' : m.status === 'partial' ? 'badge-partial' : 'badge-unpaid';
-
-      return `
+      })
+      .join('');
+  } else if (totalYearPaid > 0) {
+    rowsHtml = `
       <tr>
-        <td><strong>${escapeHtml(m.monthNameBn)}</strong></td>
-        <td style="text-align:right;">${Number(m.monthlyFee)} ৳</td>
-        <td>${paymentDatesHtml}</td>
-        <td style="text-align:right;"><strong>${Number(m.paidAmount)} ৳</strong></td>
-        <td style="text-align:right;"><strong>${Number(m.dueAmount)} ৳</strong></td>
-        <td style="text-align:center;"><span class="badge ${statusCls}">${statusText}</span></td>
+        <td>সরাসরি লেজার আপডেট</td>
+        <td style="text-align:right;"><strong>${Number(totalYearPaid)} ৳</strong></td>
       </tr>`;
-    })
-    .join('');
+  } else {
+    rowsHtml = `
+      <tr>
+        <td colspan="2" style="text-align:center;color:#94a3b8;">এই বছরে কোনো পরিশোধের তথ্য নেই।</td>
+      </tr>`;
+  }
 
   return `
     <div class="annual-report-sheet" id="annual-report-printable">
@@ -207,33 +212,28 @@ export function buildAnnualStatementHtml(report) {
         <div>
           <h2 class="receipt-org-bn">${escapeHtml(cfg.coachingNameBn)}</h2>
           <div class="receipt-org-en">${escapeHtml(cfg.coachingNameEn)}</div>
-          <div class="receipt-org-meta">${escapeHtml(cfg.coachingAddress)} • যোগাযোগ: ${escapeHtml(cfg.coachingPhone)}</div>
+          <div class="receipt-org-meta">যোগাযোগ: ${escapeHtml(orgPhone)}</div>
         </div>
         <div class="receipt-meta-right">
           <div class="receipt-title">বার্ষিক বেতন পরিশোধ বিবরণী (${escapeHtml(report.year)})</div>
           <div>তৈরির তারিখ: ${escapeHtml(generatedAt)}</div>
-          <div>মোট রিসিট: <strong>${report.totals.totalReceipts}টি</strong></div>
         </div>
       </div>
 
       <div class="annual-student-box">
         <div><span>আইডি:</span> <strong>${escapeHtml(st.studentId)}</strong></div>
+        <div><span>ভর্তির তারিখ:</span> <strong>${escapeHtml(admissionDateText)}</strong></div>
         <div><span>শিক্ষার্থী:</span> <strong>${escapeHtml(st.name)}</strong></div>
         <div><span>শ্রেণি ও বিভাগ:</span> <strong>${escapeHtml(st.classGroupLabel)}</strong></div>
         <div><span>অভিভাবক:</span> <strong>${escapeHtml(st.guardianName || '-')} (${escapeHtml(displayPhone)})</strong></div>
         <div><span>মাসিক বেতন:</span> <strong>${Number(st.monthlyFee)} ৳</strong></div>
-        <div><span>অবস্থা:</span> <strong>${escapeHtml(st.status || 'Active')}</strong></div>
       </div>
 
       <table class="annual-table">
         <thead>
           <tr>
-            <th>মাস</th>
-            <th style="text-align:right;">মাসিক বিল</th>
-            <th>পরিশোধের তারিখ, রিসিট ও মাধ্যম</th>
-            <th style="text-align:right;">পরিশোধিত</th>
-            <th style="text-align:right;">বকেয়া</th>
-            <th style="text-align:center;">অবস্থা</th>
+            <th>পরিশোধের তারিখ</th>
+            <th style="text-align:right;">টাকার পরিমাণ</th>
           </tr>
         </thead>
         <tbody>
@@ -241,12 +241,8 @@ export function buildAnnualStatementHtml(report) {
         </tbody>
         <tfoot>
           <tr class="annual-total-row">
-            <td><strong>সারা বছরের মোট (${escapeHtml(report.year)})</strong></td>
-            <td style="text-align:right;"><strong>${Number(report.totals.totalBilled)} ৳</strong></td>
-            <td></td>
-            <td style="text-align:right;"><strong>${Number(report.totals.totalPaid)} ৳</strong></td>
-            <td style="text-align:right;"><strong>${Number(report.totals.totalDue)} ৳</strong></td>
-            <td></td>
+            <td><strong>সারা বছরে মোট পরিশোধ (${escapeHtml(report.year)})</strong></td>
+            <td style="text-align:right;"><strong>${Number(totalYearPaid)} ৳</strong></td>
           </tr>
         </tfoot>
       </table>
@@ -285,15 +281,15 @@ export async function generateAnnualStatementPdf(report, previewHostEl, { autoDo
 
   const imgData = canvas.toDataURL('image/png');
   const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  // Custom size: width 15 cm (150 mm) x height/length 21 cm (210 mm)
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [150, 210] });
 
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const margin = 8;
+  const margin = 7;
   const maxW = pageWidth - margin * 2;
   const maxH = pageHeight - margin * 2;
 
-  // Scale proportionally so the entire 12-month report always fits on 1 single A4 page
   let drawW = maxW;
   let drawH = (canvas.height * drawW) / canvas.width;
   if (drawH > maxH) {

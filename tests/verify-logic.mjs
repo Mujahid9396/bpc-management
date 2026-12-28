@@ -106,5 +106,6 @@ assert.equal(annual.totals.totalBilled, 1800);
 assert.equal(annual.totals.totalPaid, 1000);
 assert.equal(annual.totals.totalDue, 800);
 assert.equal(annual.totals.totalReceipts, 3);
+assert.equal(annual.allPayments.length, 3);
 
 console.log('ALL_LOGIC_TESTS_PASSED');
