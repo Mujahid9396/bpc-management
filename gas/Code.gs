@@ -17,9 +17,9 @@ var CONFIG = {
   SMS_ENABLED: true,
   INSTITUTE_NAME: 'ব্রিলিয়ান্ট প্রাইভেট সেন্টার',
   RECEIPT_HEADER_NAME: 'ব্রিলিয়ান্ট একাডেমিক প্রাইভেট অ্যান্ড কোচিং সেন্টার',
-  CUTOFF_HOUR: 18,
+  CUTOFF_HOUR: 24, // 24 = যেকোনো সময় স্ক্যান চলবে (সন্ধ্যা ৬টা লিমিট চাইলে 18 দিন)
   CUTOFF_MINUTE: 0,
-  AUTO_ABSENT_SMS: false // সন্ধ্যা ৬টার পর অটো অনুপস্থিত SMS চাইলে true করুন
+  AUTO_ABSENT_SMS: false
 };
 
 var BULKSMS_SINGLE_URL = 'https://bulksmsbd.net/api/smsapi';
@@ -170,6 +170,9 @@ function doGet(e) {
     });
   }
   var res = markPresentInCurrentMonth(qrParam);
+  if (params.format === 'json') {
+    return jsonOut_(res);
+  }
   return ContentService.createTextOutput((res && res.msg) ? res.msg : String(res));
 }
 
