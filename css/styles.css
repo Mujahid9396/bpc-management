@@ -693,7 +693,7 @@ th {
   left: 0;
   background: #fff;
   z-index: 2;
-  text-align: left !important;
+  text-align: center !important;
   min-width: 145px;
 }
 
@@ -738,6 +738,16 @@ th {
 .exam-row-inactive .exam-sticky-col {
   background: #f8fafc;
   text-decoration: line-through;
+}
+
+.exam-edit-col-btn {
+  border: none;
+  background: transparent;
+  color: #1d4ed8;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0 3px;
+  font-size: 0.8rem;
 }
 
 .exam-del-col-btn {

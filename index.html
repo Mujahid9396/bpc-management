@@ -637,11 +637,12 @@
     </div>
   </div>
 
-  <!-- Add Exam Column Modal -->
+  <!-- Add / Edit Exam Column Modal -->
   <div class="modal-backdrop" id="exam-column-modal">
     <div class="modal-card" style="max-width:420px;">
-      <h2 class="card-title">নতুন পরীক্ষা যোগ করুন</h2>
+      <h2 class="card-title" id="exam-modal-title">নতুন পরীক্ষা যোগ করুন</h2>
       <form id="exam-column-form">
+        <input type="hidden" id="exam-col-edit-id" value="" />
         <div class="form-grid" style="grid-template-columns:1fr;">
           <div class="form-group">
             <label for="exam-col-subject">বিষয়ের নাম *</label>
@@ -663,7 +664,7 @@
           </div>
         </div>
         <div class="btn-row">
-          <button type="submit" class="btn btn-primary">পরীক্ষা যোগ করুন</button>
+          <button type="submit" class="btn btn-primary" id="exam-modal-submit-btn">পরীক্ষা যোগ করুন</button>
           <button type="button" class="btn btn-outline" id="btn-close-exam-modal">বাতিল</button>
         </div>
       </form>

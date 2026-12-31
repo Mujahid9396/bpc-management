@@ -1240,6 +1240,43 @@ export class CoachingDatabase {
     return record;
   }
 
+  async updateExamColumn({ examId, subject, date, fullMarks }) {
+    const id = String(examId || '').trim();
+    const sub = String(subject || '').trim();
+    const dt = String(date || '').trim();
+    const full = Number(fullMarks);
+
+    if (!id) throw new Error('পরীক্ষা আইডি পাওয়া যায়নি।');
+    if (!sub) throw new Error('বিষয়ের নাম লিখুন।');
+    if (!dt) throw new Error('পরীক্ষার তারিখ নির্বাচন করুন।');
+    if (!Number.isFinite(full) || full <= 0) throw new Error('পূর্ণমান ০-এর বেশি হতে হবে।');
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.exam_columns || !store.exam_columns[id]) {
+        throw new Error('পরীক্ষাটি পাওয়া যায়নি।');
+      }
+      store.exam_columns[id] = {
+        ...store.exam_columns[id],
+        subject: sub,
+        date: dt,
+        fullMarks: full,
+        updatedAtIso: new Date().toISOString(),
+      };
+      saveDemoStore(store);
+      return store.exam_columns[id];
+    }
+
+    await updateDoc(doc(this.db, 'exam_columns', id), {
+      subject: sub,
+      date: dt,
+      fullMarks: full,
+      updatedAtIso: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+    return { examId: id, subject: sub, date: dt, fullMarks: full };
+  }
+
   async deleteExamColumn(examId) {
     const id = String(examId || '').trim();
     if (!id) return;

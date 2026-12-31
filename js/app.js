@@ -1319,7 +1319,7 @@ function renderExamMatrixTable({ cls, grp, matrix }) {
       ${matrix.exams
         .map(
           (ex) =>
-            `<th>${escapeHtml(ex.subject)} <button type="button" class="exam-del-col-btn" title="পরীক্ষা মুছুন" data-del-exam="${escapeHtml(ex.examId)}">×</button></th>`
+            `<th>${escapeHtml(ex.subject)} <button type="button" class="exam-edit-col-btn" title="পরীক্ষা ইডিট করুন" data-edit-exam="${escapeHtml(ex.examId)}">✎</button><button type="button" class="exam-del-col-btn" title="পরীক্ষা মুছুন" data-del-exam="${escapeHtml(ex.examId)}">×</button></th>`
         )
         .join('')}
       <th rowspan="2">মোট</th>
@@ -1385,6 +1385,20 @@ function renderExamMatrixTable({ cls, grp, matrix }) {
       })
       .join('');
   }
+
+  thead.querySelectorAll('button[data-edit-exam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = matrix.exams.find((x) => x.examId === btn.dataset.editExam);
+      if (!ex) return;
+      document.getElementById('exam-col-edit-id').value = ex.examId;
+      document.getElementById('exam-modal-title').textContent = 'পরীক্ষা ইডিট করুন';
+      document.getElementById('exam-modal-submit-btn').textContent = 'পরিবর্তন সংরক্ষণ করুন';
+      document.getElementById('exam-col-subject').value = ex.subject;
+      document.getElementById('exam-col-date').value = normalizeIsoDate(ex.date) || getTodayDateKey();
+      document.getElementById('exam-col-full').value = Number(ex.fullMarks);
+      document.getElementById('exam-column-modal').classList.add('open');
+    });
+  });
 
   thead.querySelectorAll('button[data-del-exam]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1485,6 +1499,11 @@ function setupExamHandlers() {
   document.getElementById('exam-hide-inactive').addEventListener('change', refreshExamMatrixView);
 
   document.getElementById('btn-open-add-exam').addEventListener('click', () => {
+    document.getElementById('exam-col-edit-id').value = '';
+    document.getElementById('exam-modal-title').textContent = 'নতুন পরীক্ষা যোগ করুন';
+    document.getElementById('exam-modal-submit-btn').textContent = 'পরীক্ষা যোগ করুন';
+    document.getElementById('exam-col-subject').value = '';
+    document.getElementById('exam-col-full').value = '35';
     document.getElementById('exam-col-date').value = getTodayDateKey();
     document.getElementById('exam-column-modal').classList.add('open');
   });
@@ -1495,6 +1514,7 @@ function setupExamHandlers() {
 
   document.getElementById('exam-column-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editId = document.getElementById('exam-col-edit-id').value.trim();
     const cls = document.getElementById('exam-class-select').value;
     const grp = normalizeGroupForClass(cls, document.getElementById('exam-group-select').value);
     const subject = document.getElementById('exam-col-subject').value.trim();
@@ -1503,20 +1523,30 @@ function setupExamHandlers() {
     const autoAbsent = document.getElementById('exam-col-auto-absent').checked;
 
     try {
-      await dbService.createExamColumn({
-        classCode: cls,
-        groupCode: grp,
-        subject,
-        date,
-        fullMarks,
-      });
+      if (editId) {
+        await dbService.updateExamColumn({
+          examId: editId,
+          subject,
+          date,
+          fullMarks,
+        });
+      } else {
+        await dbService.createExamColumn({
+          classCode: cls,
+          groupCode: grp,
+          subject,
+          date,
+          fullMarks,
+        });
+      }
       document.getElementById('exam-column-modal').classList.remove('open');
+      document.getElementById('exam-col-edit-id').value = '';
       document.getElementById('exam-col-subject').value = '';
       await refreshExamMatrixView();
       if (autoAbsent) {
         await applyAbsentZerosToExamMatrix({ silent: true });
       }
-      showToast(`${subject} পরীক্ষা যোগ হয়েছে!`, 'success');
+      showToast(editId ? `${subject} পরীক্ষা আপডেট হয়েছে!` : `${subject} পরীক্ষা যোগ হয়েছে!`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }

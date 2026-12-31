@@ -227,7 +227,7 @@ export function buildClassExamExcelHtml({ classLabel, matrix }) {
 
       return `<tr>
         <td>${esc(r.student.studentId)}</td>
-        <td style="text-align:left;">${esc(r.student.name)}</td>
+        <td style="text-align:center;">${esc(r.student.name)}</td>
         ${cellsHtml}
         <td><b>${r.stats.totalObtained}</b></td>
         <td>${r.stats.avg.toFixed(2)}</td>
