@@ -248,6 +248,9 @@ function doPost(e) {
       case 'updateLedger':
         return jsonOut_(updateLedgerInSheet_(req.ledger, req.student));
 
+      case 'syncExamMatrix':
+        return jsonOut_(syncExamMatrixFromWeb_(req));
+
       case 'uploadReceiptPdf':
         return jsonOut_(uploadReceiptPdf_(req));
 
@@ -1609,4 +1612,74 @@ function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
     ContentService.MimeType.JSON
   );
+}
+
+// ==================== EXCEL-STYLE EXAM MATRIX SYNC ====================
+
+function syncExamMatrixFromWeb_(req) {
+  var tabLabel = String(req.tabLabel || 'Exam_Results').replace(/[\\/?*\[\]:]/g, '_').slice(0, 80);
+  var exams = Array.isArray(req.exams) ? req.exams : [];
+  var rows = Array.isArray(req.rows) ? req.rows : [];
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(tabLabel) || ss.insertSheet(tabLabel);
+  sh.clear();
+
+  var totalCols = 2 + exams.length + 4; // ID, Name, ...exams, Total, Avg, Pct, Rank
+  var row1 = ['ID', 'নাম'];
+  var row2 = ['', ''];
+  var row3 = ['', ''];
+
+  for (var i = 0; i < exams.length; i++) {
+    row1.push(String(exams[i].subject || ''));
+    row2.push(String(exams[i].date || ''));
+    row3.push(Number(exams[i].fullMarks || 0));
+  }
+  row1.push('মোট', 'গড়', 'শতকরা (%)', 'মেধাক্রম');
+  row2.push('', '', '', '');
+  row3.push(Number(req.classTotalFull || 0), Number((req.classAvgFull || 0).toFixed(2)), '', '');
+
+  var allRows = [row1, row2, row3];
+  var zeroCells = [];
+
+  for (var r = 0; r < rows.length; r++) {
+    var item = rows[r];
+    var line = [String(item.studentId || ''), String(item.studentName || '')];
+    var cells = Array.isArray(item.cells) ? item.cells : [];
+    for (var c = 0; c < exams.length; c++) {
+      var cell = cells[c] || {};
+      if (cell.beforeJoin) {
+        line.push('—');
+      } else if (cell.value === '' || cell.value === undefined || cell.value === null) {
+        line.push('');
+      } else {
+        var num = Number(cell.value);
+        line.push(num);
+        if (cell.isZeroRed || num === 0) {
+          zeroCells.push({ row: 4 + r, col: 3 + c });
+        }
+      }
+    }
+    line.push(
+      Number(item.totalObtained || 0),
+      Number((item.avg || 0).toFixed(2)),
+      Number((item.pct || 0).toFixed(2)) + '%',
+      String(item.rankLabel || '—')
+    );
+    allRows.push(line);
+  }
+
+  sh.getRange(1, 1, allRows.length, totalCols).setValues(allRows);
+  sh.getRange(1, 1, 3, totalCols).setFontWeight('bold').setBackground('#e0f2fe').setHorizontalAlignment('center');
+  sh.getRange(1, 1, allRows.length, totalCols).setHorizontalAlignment('center').setVerticalAlignment('middle');
+  sh.setFrozenColumns(2);
+  sh.setFrozenRows(3);
+
+  for (var z = 0; z < zeroCells.length; z++) {
+    sh.getRange(zeroCells[z].row, zeroCells[z].col)
+      .setBackground('#dc2626')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold');
+  }
+
+  return { ok: true, tabLabel: tabLabel, sheetUrl: ss.getUrl() };
 }

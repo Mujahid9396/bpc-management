@@ -126,6 +126,18 @@ export async function updateLedgerInSheet(ledger, student = null) {
   return postToGas('updateLedger', { ledger, student });
 }
 
+export async function syncExamMatrixToSheet({ tabLabel, exams, rows, classTotalFull, classAvgFull }) {
+  const cfg = getRuntimeConfig();
+  if (!cfg.autoSheetSync) return { ok: true, skipped: true };
+  return postToGas('syncExamMatrix', {
+    tabLabel,
+    exams,
+    rows,
+    classTotalFull,
+    classAvgFull,
+  });
+}
+
 export async function uploadReceiptPdfToDrive({
   receiptNo,
   monthKey,

@@ -55,6 +55,7 @@
       <button class="tab-btn" data-tab="admission">ভর্তি ও শিক্ষার্থী</button>
       <button class="tab-btn" data-tab="attendance">QR হাজিরা</button>
       <button class="tab-btn" data-tab="fees">বেতন ও রিসিট</button>
+      <button class="tab-btn" data-tab="exams">পরীক্ষা ও রেজাল্ট</button>
       <button class="tab-btn" data-tab="monthly-sms">মাসিক হাজিরা SMS</button>
       <button class="tab-btn" data-tab="settings">সেটিংস (Firebase &amp; GAS)</button>
     </nav>
@@ -424,7 +425,62 @@
         </div>
       </section>
 
-      <!-- 5. MONTH-END ATTENDANCE SMS -->
+      <!-- 5. EXAM MATRIX & AUTO RANKING -->
+      <section class="tab-panel" id="tab-exams">
+        <div class="card">
+          <div class="card-title" style="flex-wrap:wrap;">
+            <span>পরীক্ষা ও অটো রেংকিং ম্যাট্রিক্স (পাস/ফেল নেই • অনুপস্থিত = লাল 0)</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="exam-class-select" style="width:auto;">
+                <option value="৬ষ্ঠ">৬ষ্ঠ শ্রেণি</option>
+                <option value="৭ম">৭ম শ্রেণি</option>
+                <option value="৮ম">৮ম শ্রেণি</option>
+                <option value="৯ম" selected>৯ম শ্রেণি</option>
+                <option value="১০ম">১০ম শ্রেণি</option>
+                <option value="পরীক্ষার্থী">পরীক্ষার্থী ব্যাচ</option>
+              </select>
+              <select id="exam-group-select" style="width:auto;">
+                <option value="সাধারণ">সাধারণ</option>
+                <option value="বিজ্ঞান" selected>বিজ্ঞান</option>
+                <option value="মানবিক">মানবিক</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-open-add-exam">+ নতুন পরীক্ষা যোগ করুন</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-exam-sync-absent">🔄 হাজিরা চেক ও অনুপস্থিত (0) আপডেট</button>
+            <button type="button" class="btn btn-success btn-sm" id="btn-exam-download-xls">📥 ১-ক্লিকে Excel ডাউনলোড</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-exam-download-pdf">🖨️ ১-ক্লিকে PDF ডাউনলোড</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-exam-sync-sheet">☁️ Google Sheet-এ সিঙ্ক</button>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:12px;">
+            <label class="checkbox-row">
+              <input type="checkbox" id="exam-sort-rank" />
+              রেংক অনুযায়ী সাজান (১ম, ২য়, ৩য়...)
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="exam-hide-inactive" />
+              Inactive শিক্ষার্থী লুকান (নাহলে নিচে ডিজেবল দেখাবে)
+            </label>
+          </div>
+
+          <div class="exam-matrix-wrap" id="exam-matrix-printable">
+            <table class="exam-matrix-table">
+              <thead id="exam-matrix-head"></thead>
+              <tbody id="exam-matrix-body">
+                <tr><td colspan="6">লোড হচ্ছে...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size:0.78rem;color:var(--muted);margin:10px 0 0;">
+            নোট: যে শিক্ষার্থী যে তারিখে ভর্তি হয়েছে, তার ফলাফল ও শতকরা (%) সেই তারিখের পরের পরীক্ষাগুলো থেকেই হিসাব হয়। কোনো ঘর পরিবর্তন করলে সাথে সাথে সেভ ও রেংকিং আপডেট হয়।
+          </p>
+        </div>
+      </section>
+
+      <!-- 6. MONTH-END ATTENDANCE SMS -->
       <section class="tab-panel" id="tab-monthly-sms">
         <div class="card">
           <h2 class="card-title">মাস শেষে অভিভাবকদের উপস্থিতি SMS</h2>
@@ -578,6 +634,39 @@
         </div>
       </div>
       <div id="annual-report-host"></div>
+    </div>
+  </div>
+
+  <!-- Add Exam Column Modal -->
+  <div class="modal-backdrop" id="exam-column-modal">
+    <div class="modal-card" style="max-width:420px;">
+      <h2 class="card-title">নতুন পরীক্ষা যোগ করুন</h2>
+      <form id="exam-column-form">
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="form-group">
+            <label for="exam-col-subject">বিষয়ের নাম *</label>
+            <input type="text" id="exam-col-subject" required placeholder="যেমন: গণিত / English 1st / বিজ্ঞান" />
+          </div>
+          <div class="form-group">
+            <label for="exam-col-date">পরীক্ষার তারিখ *</label>
+            <input type="date" id="exam-col-date" required />
+          </div>
+          <div class="form-group">
+            <label for="exam-col-full">পূর্ণমান (Full Marks) *</label>
+            <input type="number" id="exam-col-full" min="1" step="0.5" value="35" required />
+          </div>
+          <div class="form-group">
+            <label class="checkbox-row">
+              <input type="checkbox" id="exam-col-auto-absent" checked />
+              হাজিরা শিট দেখে ওই তারিখে অনুপস্থিত থাকলে অটো 0 (লাল) বসাও
+            </label>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">পরীক্ষা যোগ করুন</button>
+          <button type="button" class="btn btn-outline" id="btn-close-exam-modal">বাতিল</button>
+        </div>
+      </form>
     </div>
   </div>
 

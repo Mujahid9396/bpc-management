@@ -37,5 +37,13 @@ service cloud.firestore {
     match /settings/{docId} {
       allow read, write: if isSignedIn();
     }
+
+    match /exam_columns/{examId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /exam_marks/{markId} {
+      allow read, write: if isSignedIn();
+    }
   }
 }

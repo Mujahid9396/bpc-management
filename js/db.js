@@ -45,6 +45,8 @@ function emptyDemoStore() {
     payments: {},
     counters: { studentsByPrefix: {}, receipts: {} },
     sms_logs: {},
+    exam_columns: {},
+    exam_marks: {},
   };
 }
 
@@ -268,19 +270,26 @@ export class CoachingDatabase {
           delete store.attendance[k];
         }
       }
+      for (const k of Object.keys(store.exam_marks || {})) {
+        if (store.exam_marks[k].studentId === id) {
+          delete store.exam_marks[k];
+        }
+      }
       saveDemoStore(store);
       return true;
     }
 
-    const [ledgerSnap, attSnap] = await Promise.all([
+    const [ledgerSnap, attSnap, marksSnap] = await Promise.all([
       getDocs(query(collection(this.db, 'fee_ledgers'), where('studentId', '==', id))),
       getDocs(query(collection(this.db, 'attendance'), where('studentId', '==', id))),
+      getDocs(query(collection(this.db, 'exam_marks'), where('studentId', '==', id))),
     ]);
 
     const refsToDelete = [
       doc(this.db, 'students', id),
       ...ledgerSnap.docs.map((d) => d.ref),
       ...attSnap.docs.map((d) => d.ref),
+      ...marksSnap.docs.map((d) => d.ref),
     ];
 
     // Firestore writeBatch supports up to 500 ops per batch
@@ -1160,5 +1169,217 @@ export class CoachingDatabase {
       monthDue,
       recentPaymentsCount: payments.length,
     };
+  }
+
+  // ---------- EXCEL-STYLE EXAM MATRIX ----------
+
+  async getAllAttendanceRecords() {
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      return Object.values(store.attendance);
+    }
+    const snap = await getDocs(collection(this.db, 'attendance'));
+    return snap.docs.map((d) => d.data());
+  }
+
+  async getExamColumns(classCode, groupCode) {
+    const cls = normalizeClassValue(classCode);
+    const grp = normalizeGroupForClass(cls, groupCode);
+    const classKey = `${cls}_${grp}`;
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      return Object.values(store.exam_columns || {})
+        .filter((e) => e.classKey === classKey)
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    }
+
+    const q = query(collection(this.db, 'exam_columns'), where('classKey', '==', classKey));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data())
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+
+  async createExamColumn({ classCode, groupCode, subject, date, fullMarks }) {
+    const cls = normalizeClassValue(classCode);
+    const grp = normalizeGroupForClass(cls, groupCode);
+    const classKey = `${cls}_${grp}`;
+    const sub = String(subject || '').trim();
+    const dt = String(date || '').trim();
+    const full = Number(fullMarks);
+
+    if (!sub) throw new Error('বিষয়ের নাম লিখুন।');
+    if (!dt) throw new Error('পরীক্ষার তারিখ নির্বাচন করুন।');
+    if (!Number.isFinite(full) || full <= 0) throw new Error('পূর্ণমান ০-এর বেশি হতে হবে।');
+
+    const examId = `EX_${Date.now()}_${randomToken(4)}`;
+    const record = {
+      examId,
+      classKey,
+      classCode: cls,
+      groupCode: grp,
+      subject: sub,
+      date: dt,
+      fullMarks: full,
+      createdAtIso: new Date().toISOString(),
+    };
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.exam_columns) store.exam_columns = {};
+      store.exam_columns[examId] = record;
+      saveDemoStore(store);
+      return record;
+    }
+
+    await setDoc(doc(this.db, 'exam_columns', examId), {
+      ...record,
+      createdAt: serverTimestamp(),
+    });
+    return record;
+  }
+
+  async deleteExamColumn(examId) {
+    const id = String(examId || '').trim();
+    if (!id) return;
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (store.exam_columns) delete store.exam_columns[id];
+      for (const k of Object.keys(store.exam_marks || {})) {
+        if (store.exam_marks[k].examId === id) delete store.exam_marks[k];
+      }
+      saveDemoStore(store);
+      return;
+    }
+
+    const marksSnap = await getDocs(
+      query(collection(this.db, 'exam_marks'), where('examId', '==', id))
+    );
+    const refs = [doc(this.db, 'exam_columns', id), ...marksSnap.docs.map((d) => d.ref)];
+    for (let i = 0; i < refs.length; i += 450) {
+      const batch = writeBatch(this.db);
+      for (const r of refs.slice(i, i + 450)) batch.delete(r);
+      await batch.commit();
+    }
+  }
+
+  async getExamMarksForClass(classCode, groupCode) {
+    const cls = normalizeClassValue(classCode);
+    const grp = normalizeGroupForClass(cls, groupCode);
+    const classKey = `${cls}_${grp}`;
+    const byStudent = {};
+
+    let docsList = [];
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      docsList = Object.values(store.exam_marks || {}).filter((m) => m.classKey === classKey);
+    } else {
+      const q = query(collection(this.db, 'exam_marks'), where('classKey', '==', classKey));
+      const snap = await getDocs(q);
+      docsList = snap.docs.map((d) => d.data());
+    }
+
+    for (const m of docsList) {
+      if (!byStudent[m.studentId]) byStudent[m.studentId] = {};
+      byStudent[m.studentId][m.examId] = m.mark;
+    }
+    return byStudent;
+  }
+
+  async saveExamMarkCell({ examId, studentId, classCode, groupCode, mark }) {
+    const cls = normalizeClassValue(classCode);
+    const grp = normalizeGroupForClass(cls, groupCode);
+    const classKey = `${cls}_${grp}`;
+    const docId = `${examId}_${studentId}`;
+    const isCleared = mark === '' || mark === undefined || mark === null;
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.exam_marks) store.exam_marks = {};
+      if (isCleared) {
+        delete store.exam_marks[docId];
+      } else {
+        store.exam_marks[docId] = {
+          docId,
+          examId,
+          studentId,
+          classKey,
+          mark: Number(mark),
+          updatedAtIso: new Date().toISOString(),
+        };
+      }
+      saveDemoStore(store);
+      return;
+    }
+
+    const ref = doc(this.db, 'exam_marks', docId);
+    if (isCleared) {
+      await deleteDoc(ref);
+    } else {
+      await setDoc(
+        ref,
+        {
+          docId,
+          examId,
+          studentId,
+          classKey,
+          mark: Number(mark),
+          updatedAtIso: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  }
+
+  async batchSaveExamMarks(entries) {
+    if (!Array.isArray(entries) || !entries.length) return;
+
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.exam_marks) store.exam_marks = {};
+      for (const e of entries) {
+        const cls = normalizeClassValue(e.classCode);
+        const grp = normalizeGroupForClass(cls, e.groupCode);
+        const classKey = `${cls}_${grp}`;
+        const docId = `${e.examId}_${e.studentId}`;
+        store.exam_marks[docId] = {
+          docId,
+          examId: e.examId,
+          studentId: e.studentId,
+          classKey,
+          mark: Number(e.mark),
+          updatedAtIso: new Date().toISOString(),
+        };
+      }
+      saveDemoStore(store);
+      return;
+    }
+
+    for (let i = 0; i < entries.length; i += 450) {
+      const batch = writeBatch(this.db);
+      for (const e of entries.slice(i, i + 450)) {
+        const cls = normalizeClassValue(e.classCode);
+        const grp = normalizeGroupForClass(cls, e.groupCode);
+        const classKey = `${cls}_${grp}`;
+        const docId = `${e.examId}_${e.studentId}`;
+        batch.set(
+          doc(this.db, 'exam_marks', docId),
+          {
+            docId,
+            examId: e.examId,
+            studentId: e.studentId,
+            classKey,
+            mark: Number(e.mark),
+            updatedAtIso: new Date().toISOString(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+    }
   }
 }

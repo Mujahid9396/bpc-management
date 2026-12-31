@@ -9,6 +9,11 @@ import {
   applyPaymentToLedger,
   buildAnnualPaymentSummary,
 } from '../js/fees.js';
+import {
+  computeClassExamMatrix,
+  buildClassExamExcelHtml,
+  toBanglaOrdinal,
+} from '../js/exams.js';
 
 // 1. Verify exact monthly fee schedule from user requirements
 assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 400);
@@ -107,5 +112,51 @@ assert.equal(annual.totals.totalPaid, 1000);
 assert.equal(annual.totals.totalDue, 800);
 assert.equal(annual.totals.totalReceipts, 3);
 assert.equal(annual.allPayments.length, 3);
+
+// 7. Verify Excel-style Exam Matrix, admission-date-aware percentage, absent red 0, Active/Inactive & ranking
+const matrix = computeClassExamMatrix({
+  students: [
+    { studentId: 'STD-2026-0901', name: 'সানিয়া', admissionDate: '2026-04-01', status: 'Active' },
+    { studentId: 'STD-2026-0902', name: 'আফসানা', admissionDate: '2026-04-01', status: 'Inactive' },
+    { studentId: 'STD-2026-0903', name: 'আলিফ', admissionDate: '2026-09-01', status: 'Active' },
+  ],
+  exams: [
+    { examId: 'ex1', subject: 'গণিত', date: '2026-04-17', fullMarks: 35 },
+    { examId: 'ex2', subject: 'বিজ্ঞান', date: '2026-09-25', fullMarks: 40 },
+  ],
+  marksByStudent: {
+    'STD-2026-0901': { ex1: 35, ex2: 30 }, // 65 / 75 = 86.67%
+    'STD-2026-0902': { ex1: 10 },
+    'STD-2026-0903': { ex2: 36 }, // joined 2026-09-01 -> ex1 ignored, 36 / 40 = 90%
+  },
+  absentLookup: {},
+  sortByRank: true,
+  hideInactive: false,
+});
+
+assert.equal(matrix.rows.length, 3);
+// Active rows come first sorted by rank, Inactive at bottom
+assert.equal(matrix.rows[0].student.studentId, 'STD-2026-0901');
+assert.equal(matrix.rows[0].rankLabel, '১ম');
+assert.equal(matrix.rows[1].student.studentId, 'STD-2026-0903');
+assert.equal(matrix.rows[1].rankLabel, '২য়');
+assert.equal(matrix.rows[1].cells[0].beforeJoin, true);
+assert.equal(Math.round(matrix.rows[1].stats.pct), 90); // 36 / 40 = 90% since admission date!
+assert.equal(matrix.rows[2].isInactive, true);
+assert.equal(matrix.rows[2].rankLabel, '—');
+
+// Verify absent 0 red styling & Excel HTML output
+const absentMatrix = computeClassExamMatrix({
+  students: [{ studentId: 'STD-2026-0901', name: 'মিরাজ', admissionDate: '2026-04-01', status: 'Active' }],
+  exams: [{ examId: 'ex1', subject: 'গণিত', date: '2026-04-17', fullMarks: 35 }],
+  marksByStudent: {},
+  absentLookup: { '2026-04-17_STD-2026-0901': true },
+});
+assert.equal(absentMatrix.rows[0].cells[0].value, 0);
+assert.equal(absentMatrix.rows[0].cells[0].isZeroRed, true);
+const xlsHtml = buildClassExamExcelHtml({ classLabel: '৯ম শ্রেণি (বিজ্ঞান)', matrix: absentMatrix });
+assert.match(xlsHtml, /background-color:#dc2626;color:#ffffff/);
+assert.equal(toBanglaOrdinal(1), '১ম');
+assert.equal(toBanglaOrdinal(6), '৬তম');
 
 console.log('ALL_LOGIC_TESTS_PASSED');

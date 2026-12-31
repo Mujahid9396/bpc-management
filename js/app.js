@@ -6,10 +6,19 @@ import {
   classRequiresGroup,
   getMonthlyFee,
   normalizeGroupForClass,
+  normalizeClassValue,
+  formatClassGroupBn,
   getCurrentMonthKey,
   getTodayDateKey,
   formatMonthBn,
 } from './fees.js';
+
+import {
+  formatShortExamDate,
+  normalizeIsoDate,
+  computeClassExamMatrix,
+  buildClassExamExcelHtml,
+} from './exams.js';
 
 import {
   getRuntimeConfig,
@@ -36,6 +45,7 @@ import {
   syncPaymentToSheet,
   deletePaymentFromSheet,
   updateLedgerInSheet,
+  syncExamMatrixToSheet,
   uploadReceiptPdfToDrive,
 } from './gas-client.js';
 
@@ -1209,6 +1219,390 @@ function setupSettingsHandlers() {
   });
 }
 
+// ---------- EXAM MATRIX & AUTO RANKING ----------
+
+function syncExamGroupSelector() {
+  const cls = document.getElementById('exam-class-select').value;
+  const grpSel = document.getElementById('exam-group-select');
+  if (!classRequiresGroup(cls)) {
+    grpSel.value = 'সাধারণ';
+    grpSel.disabled = true;
+  } else {
+    if (grpSel.value === 'সাধারণ') grpSel.value = 'বিজ্ঞান';
+    grpSel.disabled = false;
+  }
+}
+
+function buildAbsentLookupForClass(students, allAttendance) {
+  const classStudentSet = new Set(students.map((s) => s.studentId));
+  const datesWithClassAtt = new Set();
+  const presentOrLeaveSet = new Set();
+  const explicitAbsentSet = new Set();
+
+  for (const a of allAttendance) {
+    const dt = normalizeIsoDate(a.date);
+    const sid = String(a.studentId || '').trim();
+    if (!dt || !sid || !classStudentSet.has(sid)) continue;
+    datesWithClassAtt.add(dt);
+    const st = String(a.status || 'P').toUpperCase();
+    if (st === 'P' || st === 'PRESENT' || st === 'L') {
+      presentOrLeaveSet.add(`${dt}_${sid}`);
+    } else if (st === 'A') {
+      explicitAbsentSet.add(`${dt}_${sid}`);
+    }
+  }
+
+  const absentLookup = {};
+  for (const dt of datesWithClassAtt) {
+    for (const st of students) {
+      const joined = normalizeIsoDate(st.admissionDate);
+      if (joined && dt < joined) continue;
+      const key = `${dt}_${st.studentId}`;
+      if (explicitAbsentSet.has(key) || !presentOrLeaveSet.has(key)) {
+        absentLookup[key] = true;
+      }
+    }
+  }
+  return absentLookup;
+}
+
+let lastExamMatrixState = null;
+
+async function refreshExamMatrixView() {
+  const cls = document.getElementById('exam-class-select').value;
+  const grp = normalizeGroupForClass(cls, document.getElementById('exam-group-select').value);
+  const sortByRank = document.getElementById('exam-sort-rank').checked;
+  const hideInactive = document.getElementById('exam-hide-inactive').checked;
+
+  const classStudents = cachedStudents.filter(
+    (s) =>
+      normalizeClassValue(s.classCode) === normalizeClassValue(cls) &&
+      normalizeGroupForClass(s.classCode, s.groupCode) === grp
+  );
+
+  const [exams, marksByStudent, allAtt] = await Promise.all([
+    dbService.getExamColumns(cls, grp),
+    dbService.getExamMarksForClass(cls, grp),
+    dbService.getAllAttendanceRecords(),
+  ]);
+
+  const absentLookup = buildAbsentLookupForClass(classStudents, allAtt);
+  const matrix = computeClassExamMatrix({
+    students: classStudents,
+    exams,
+    marksByStudent,
+    absentLookup,
+    sortByRank,
+    hideInactive,
+  });
+
+  lastExamMatrixState = {
+    cls,
+    grp,
+    classLabel: formatClassGroupBn(cls, grp),
+    classStudents,
+    marksByStudent,
+    absentLookup,
+    matrix,
+  };
+
+  renderExamMatrixTable(lastExamMatrixState);
+}
+
+function renderExamMatrixTable({ cls, grp, matrix }) {
+  const thead = document.getElementById('exam-matrix-head');
+  const tbody = document.getElementById('exam-matrix-body');
+
+  thead.innerHTML = `
+    <tr>
+      <th rowspan="3" class="exam-sticky-col">শিক্ষার্থীর নাম</th>
+      ${matrix.exams
+        .map(
+          (ex) =>
+            `<th>${escapeHtml(ex.subject)} <button type="button" class="exam-del-col-btn" title="পরীক্ষা মুছুন" data-del-exam="${escapeHtml(ex.examId)}">×</button></th>`
+        )
+        .join('')}
+      <th rowspan="2">মোট</th>
+      <th rowspan="2">গড়</th>
+      <th rowspan="3">শতকরা (%)</th>
+      <th rowspan="3">মেধাক্রম</th>
+      <th rowspan="3">অবস্থা</th>
+    </tr>
+    <tr class="exam-date-row">
+      ${matrix.exams.map((ex) => `<th>${escapeHtml(formatShortExamDate(ex.date))}</th>`).join('')}
+    </tr>
+    <tr class="exam-full-row">
+      ${matrix.exams.map((ex) => `<th>${Number(ex.fullMarks)}</th>`).join('')}
+      <th>${Number(matrix.classTotalFull)}</th>
+      <th>${matrix.classAvgFull.toFixed(2)}</th>
+    </tr>
+  `;
+
+  if (!matrix.rows.length) {
+    const span = 6 + matrix.exams.length;
+    tbody.innerHTML = `<tr><td colspan="${span}">এই শ্রেণি ও বিভাগে কোনো শিক্ষার্থী নেই।</td></tr>`;
+  } else {
+    tbody.innerHTML = matrix.rows
+      .map((r) => {
+        const st = r.student;
+        const nextStatus = r.isInactive ? 'Active' : 'Inactive';
+        const cellsHtml = r.cells
+          .map((c) => {
+            if (c.beforeJoin) {
+              return '<td style="color:#94a3b8;background:#f8fafc;" title="ভর্তির পূর্বের পরীক্ষা">—</td>';
+            }
+            const ex = matrix.exams.find((e) => e.examId === c.examId);
+            const maxAttr = ex ? `max="${Number(ex.fullMarks)}"` : '';
+            return `
+              <td class="${c.isZeroRed ? 'exam-cell-zero' : ''}">
+                <input type="number" step="0.5" min="0" ${maxAttr}
+                  value="${c.value === '' ? '' : c.value}"
+                  ${r.isInactive ? 'disabled' : ''}
+                  data-exam-id="${escapeHtml(c.examId)}"
+                  data-student-id="${escapeHtml(st.studentId)}"
+                  class="exam-mark-input" />
+              </td>`;
+          })
+          .join('');
+
+        return `
+          <tr class="${r.isInactive ? 'exam-row-inactive' : ''}">
+            <td class="exam-sticky-col">
+              <strong>${escapeHtml(st.name)}</strong><br>
+              <small style="color:var(--muted);">${escapeHtml(st.studentId)}</small>
+            </td>
+            ${cellsHtml}
+            <td><strong>${r.stats.totalObtained}</strong></td>
+            <td>${r.stats.avg.toFixed(2)}</td>
+            <td><strong>${r.stats.pct.toFixed(2)}%</strong></td>
+            <td><strong>${escapeHtml(r.rankLabel)}</strong></td>
+            <td>
+              <button type="button" class="btn btn-outline btn-sm" data-exam-toggle-status="${escapeHtml(st.studentId)}" data-next="${nextStatus}">
+                ${r.isInactive ? 'Inactive ↺' : 'Active'}
+              </button>
+            </td>
+          </tr>`;
+      })
+      .join('');
+  }
+
+  thead.querySelectorAll('button[data-del-exam]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.confirm('এই পরীক্ষা ও এর সব নম্বর মুছে ফেলতে চান?')) return;
+      await dbService.deleteExamColumn(btn.dataset.delExam);
+      showToast('পরীক্ষা কলাম মুছে ফেলা হয়েছে।', 'success');
+      await refreshExamMatrixView();
+    });
+  });
+
+  tbody.querySelectorAll('.exam-mark-input').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const examId = inp.dataset.examId;
+      const studentId = inp.dataset.studentId;
+      const ex = matrix.exams.find((e) => e.examId === examId);
+      let val = inp.value === '' ? '' : Number(inp.value);
+      if (val !== '' && ex && val > Number(ex.fullMarks)) {
+        showToast(`পূর্ণমান (${ex.fullMarks})-এর বেশি নম্বর দেওয়া যাবে না।`, 'warning');
+        val = Number(ex.fullMarks);
+      }
+      try {
+        await dbService.saveExamMarkCell({
+          examId,
+          studentId,
+          classCode: cls,
+          groupCode: grp,
+          mark: val,
+        });
+        await refreshExamMatrixView();
+      } catch (err) {
+        showToast(`নম্বর সেভ ত্রুটি: ${err.message}`, 'error');
+      }
+    });
+  });
+
+  tbody.querySelectorAll('button[data-exam-toggle-status]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const sid = btn.dataset.examToggleStatus;
+      const nextStatus = btn.dataset.next;
+      try {
+        await dbService.updateStudentStatus(sid, nextStatus);
+        updateStudentStatusInSheet(sid, nextStatus).catch(() => {});
+        showToast(`${sid} এখন ${nextStatus} করা হয়েছে।`, 'success');
+        await refreshAllViews({ skipInitialSync: true });
+      } catch (err) {
+        showToast(`স্ট্যাটাস পরিবর্তন ত্রুটি: ${err.message}`, 'error');
+      }
+    });
+  });
+}
+
+async function applyAbsentZerosToExamMatrix({ silent = false } = {}) {
+  if (!lastExamMatrixState) await refreshExamMatrixView();
+  const { cls, grp, classStudents, marksByStudent, absentLookup, matrix } = lastExamMatrixState;
+  const entries = [];
+
+  for (const st of classStudents) {
+    if (String(st.status || 'Active').toLowerCase() === 'inactive') continue;
+    const joined = normalizeIsoDate(st.admissionDate);
+    const stMarks = marksByStudent[st.studentId] || {};
+    for (const ex of matrix.exams) {
+      const exDate = normalizeIsoDate(ex.date);
+      if (joined && exDate < joined) continue;
+      if (absentLookup[`${exDate}_${st.studentId}`] && stMarks[ex.examId] !== 0) {
+        entries.push({
+          examId: ex.examId,
+          studentId: st.studentId,
+          classCode: cls,
+          groupCode: grp,
+          mark: 0,
+        });
+      }
+    }
+  }
+
+  if (entries.length) {
+    await dbService.batchSaveExamMarks(entries);
+    await refreshExamMatrixView();
+  }
+  if (!silent) {
+    showToast(
+      entries.length
+        ? `হাজিরা অনুযায়ী ${entries.length}টি অনুপস্থিত ঘরে 0 (লাল) সেভ হয়েছে!`
+        : 'নতুন কোনো অনুপস্থিত ঘর পাওয়া যায়নি।',
+      'success'
+    );
+  }
+}
+
+function setupExamHandlers() {
+  syncExamGroupSelector();
+  document.getElementById('exam-class-select').addEventListener('change', () => {
+    syncExamGroupSelector();
+    refreshExamMatrixView();
+  });
+  document.getElementById('exam-group-select').addEventListener('change', refreshExamMatrixView);
+  document.getElementById('exam-sort-rank').addEventListener('change', refreshExamMatrixView);
+  document.getElementById('exam-hide-inactive').addEventListener('change', refreshExamMatrixView);
+
+  document.getElementById('btn-open-add-exam').addEventListener('click', () => {
+    document.getElementById('exam-col-date').value = getTodayDateKey();
+    document.getElementById('exam-column-modal').classList.add('open');
+  });
+
+  document.getElementById('btn-close-exam-modal').addEventListener('click', () => {
+    document.getElementById('exam-column-modal').classList.remove('open');
+  });
+
+  document.getElementById('exam-column-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cls = document.getElementById('exam-class-select').value;
+    const grp = normalizeGroupForClass(cls, document.getElementById('exam-group-select').value);
+    const subject = document.getElementById('exam-col-subject').value.trim();
+    const date = document.getElementById('exam-col-date').value;
+    const fullMarks = Number(document.getElementById('exam-col-full').value);
+    const autoAbsent = document.getElementById('exam-col-auto-absent').checked;
+
+    try {
+      await dbService.createExamColumn({
+        classCode: cls,
+        groupCode: grp,
+        subject,
+        date,
+        fullMarks,
+      });
+      document.getElementById('exam-column-modal').classList.remove('open');
+      document.getElementById('exam-col-subject').value = '';
+      await refreshExamMatrixView();
+      if (autoAbsent) {
+        await applyAbsentZerosToExamMatrix({ silent: true });
+      }
+      showToast(`${subject} পরীক্ষা যোগ হয়েছে!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-exam-sync-absent').addEventListener('click', () => {
+    applyAbsentZerosToExamMatrix({ silent: false });
+  });
+
+  document.getElementById('btn-exam-download-xls').addEventListener('click', () => {
+    if (!lastExamMatrixState) return;
+    const { cls, grp, classLabel, matrix } = lastExamMatrixState;
+    const html = buildClassExamExcelHtml({ classLabel, matrix });
+    const blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Exam-Results-${cls}-${grp}.xls`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exam-Results-${cls}-${grp}.xls ডাউনলোড হয়েছে!`, 'success');
+  });
+
+  document.getElementById('btn-exam-download-pdf').addEventListener('click', async () => {
+    if (!lastExamMatrixState) return;
+    if (typeof window.html2canvas === 'undefined' || typeof window.jspdf === 'undefined') {
+      showToast('PDF লাইব্রেরি লোড হয়নি।', 'error');
+      return;
+    }
+    try {
+      const target = document.getElementById('exam-matrix-printable');
+      const canvas = await window.html2canvas(target, { scale: 2, backgroundColor: '#ffffff' });
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pw = pdf.internal.pageSize.getWidth();
+      const ph = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      let w = pw - margin * 2;
+      let h = (canvas.height * w) / canvas.width;
+      if (h > ph - margin * 2) {
+        h = ph - margin * 2;
+        w = (canvas.width * h) / canvas.height;
+      }
+      pdf.addImage(canvas.toDataURL('image/png'), 'PNG', margin, margin, w, h);
+      const { cls, grp } = lastExamMatrixState;
+      pdf.save(`Exam-Results-${cls}-${grp}.pdf`);
+      showToast(`Exam-Results-${cls}-${grp}.pdf ডাউনলোড হয়েছে!`, 'success');
+    } catch (err) {
+      showToast(`PDF তৈরি ত্রুটি: ${err.message}`, 'error');
+    }
+  });
+
+  document.getElementById('btn-exam-sync-sheet').addEventListener('click', async () => {
+    if (!lastExamMatrixState) return;
+    const { cls, grp, matrix } = lastExamMatrixState;
+    const tabLabel = `Exam_${cls}_${grp}`;
+    const payloadRows = matrix.rows
+      .filter((r) => !r.isInactive)
+      .map((r) => ({
+        studentId: r.student.studentId,
+        studentName: r.student.name,
+        cells: r.cells,
+        totalObtained: r.stats.totalObtained,
+        avg: r.stats.avg,
+        pct: r.stats.pct,
+        rankLabel: r.rankLabel,
+      }));
+    try {
+      const res = await syncExamMatrixToSheet({
+        tabLabel,
+        exams: matrix.exams,
+        rows: payloadRows,
+        classTotalFull: matrix.classTotalFull,
+        classAvgFull: matrix.classAvgFull,
+      });
+      if (res && res.ok) {
+        showToast(`Google Sheet (${res.tabLabel})-এ ফলাফল সিঙ্ক হয়েছে!`, 'success');
+      } else {
+        showToast((res && res.message) || 'Google Sheet সিঙ্ক করা যায়নি।', 'warning');
+      }
+    } catch (err) {
+      showToast(`Sheet সিঙ্ক ত্রুটি: ${err.message}`, 'error');
+    }
+  });
+}
+
 // ---------- GLOBAL REFRESH ----------
 
 async function refreshAllViews({ skipInitialSync = false } = {}) {
@@ -1257,6 +1651,7 @@ async function refreshAllViews({ skipInitialSync = false } = {}) {
     refreshLedgersTable(),
     refreshPaymentsTable(),
     refreshAttendanceTable(),
+    refreshExamMatrixView(),
     refreshMonthlySummaryView(),
     refreshDashboard(),
     refreshSmsLogsTable(),
@@ -1287,6 +1682,7 @@ setupAuthHandlers();
 setupAdmissionHandlers();
 setupAttendanceHandlers();
 setupFeeHandlers();
+setupExamHandlers();
 setupMonthlySmsHandlers();
 setupSettingsHandlers();
 bootApp();

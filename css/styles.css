@@ -653,3 +653,99 @@ th {
   font-size: 0.76rem;
   color: #475569;
 }
+
+/* Excel-style Exam Matrix */
+.exam-matrix-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.exam-matrix-table th,
+.exam-matrix-table td {
+  border: 1px solid #cbd5e1;
+  padding: 5px 7px;
+  text-align: center;
+  font-size: 0.82rem;
+}
+
+.exam-matrix-table thead th {
+  background: #e0f2fe;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.exam-matrix-table thead tr.exam-date-row th {
+  background: #f1f5f9;
+  font-weight: 500;
+  color: #475569;
+  font-size: 0.76rem;
+}
+
+.exam-matrix-table thead tr.exam-full-row th {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.exam-sticky-col {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  z-index: 2;
+  text-align: left !important;
+  min-width: 145px;
+}
+
+.exam-matrix-table thead .exam-sticky-col {
+  background: #bae6fd;
+  z-index: 3;
+}
+
+.exam-cell-zero {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.exam-cell-zero input {
+  color: #ffffff !important;
+  font-weight: 700;
+}
+
+.exam-mark-input {
+  width: 64px;
+  padding: 4px 3px;
+  border: none;
+  background: transparent;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.exam-mark-input:focus {
+  outline: 2px solid var(--primary);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a !important;
+}
+
+.exam-row-inactive {
+  opacity: 0.55;
+  background: #f8fafc;
+}
+
+.exam-row-inactive .exam-sticky-col {
+  background: #f8fafc;
+  text-decoration: line-through;
+}
+
+.exam-del-col-btn {
+  border: none;
+  background: transparent;
+  color: #b91c1c;
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0 3px;
+  font-size: 0.85rem;
+}
