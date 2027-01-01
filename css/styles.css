@@ -594,6 +594,22 @@ th {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+}
+
+.fee-chip-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fee-rate-input {
+  width: 78px !important;
+  padding: 4px 7px !important;
+  text-align: right;
+  font-weight: 700;
+  font-size: 0.88rem !important;
 }
 
 /* 1-Page Annual Payment History Statement (15cm x 21cm) */

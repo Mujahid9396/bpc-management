@@ -29,7 +29,7 @@ export const GROUP_OPTIONS = [
  * - ১০ম: বিজ্ঞান 550, মানবিক 500
  * - পরীক্ষার্থী: বিজ্ঞান 600, মানবিক 550
  */
-export const FEE_MATRIX = {
+export const DEFAULT_FEE_MATRIX = {
   '৬ষ্ঠ': { 'সাধারণ': 400 },
   '৭ম': { 'সাধারণ': 400 },
   '৮ম': { 'সাধারণ': 450 },
@@ -37,6 +37,70 @@ export const FEE_MATRIX = {
   '১০ম': { 'বিজ্ঞান': 550, 'মানবিক': 500 },
   'পরীক্ষার্থী': { 'বিজ্ঞান': 600, 'মানবিক': 550 },
 };
+
+export const FEE_MATRIX_STORAGE_KEY = 'cc_custom_fee_matrix_v1';
+
+function cloneFeeMatrix(src) {
+  const out = {};
+  for (const cls of Object.keys(DEFAULT_FEE_MATRIX)) {
+    out[cls] = {};
+    for (const grp of Object.keys(DEFAULT_FEE_MATRIX[cls])) {
+      const val = src && src[cls] && Number(src[cls][grp]);
+      out[cls][grp] = Number.isFinite(val) && val >= 0 ? val : DEFAULT_FEE_MATRIX[cls][grp];
+    }
+  }
+  return out;
+}
+
+export let FEE_MATRIX = cloneFeeMatrix(DEFAULT_FEE_MATRIX);
+
+// Auto-restore custom fee rates from localStorage when running in the browser
+try {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem(FEE_MATRIX_STORAGE_KEY);
+    if (saved) {
+      FEE_MATRIX = cloneFeeMatrix(JSON.parse(saved));
+    }
+  }
+} catch {
+  // ignore storage errors
+}
+
+export function getFeeMatrix() {
+  return cloneFeeMatrix(FEE_MATRIX);
+}
+
+export function setFeeMatrix(customMatrix, { persist = true } = {}) {
+  FEE_MATRIX = cloneFeeMatrix(customMatrix);
+  if (persist) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(FEE_MATRIX_STORAGE_KEY, JSON.stringify(FEE_MATRIX));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return getFeeMatrix();
+}
+
+export function getFlatFeeItems(matrix = FEE_MATRIX) {
+  const items = [
+    { classCode: '৬ষ্ঠ', groupCode: 'সাধারণ', labelBn: '৬ষ্ঠ শ্রেণি' },
+    { classCode: '৭ম', groupCode: 'সাধারণ', labelBn: '৭ম শ্রেণি' },
+    { classCode: '৮ম', groupCode: 'সাধারণ', labelBn: '৮ম শ্রেণি' },
+    { classCode: '৯ম', groupCode: 'বিজ্ঞান', labelBn: '৯ম শ্রেণি (বিজ্ঞান)' },
+    { classCode: '৯ম', groupCode: 'মানবিক', labelBn: '৯ম শ্রেণি (মানবিক)' },
+    { classCode: '১০ম', groupCode: 'বিজ্ঞান', labelBn: '১০ম শ্রেণি (বিজ্ঞান)' },
+    { classCode: '১০ম', groupCode: 'মানবিক', labelBn: '১০ম শ্রেণি (মানবিক)' },
+    { classCode: 'পরীক্ষার্থী', groupCode: 'বিজ্ঞান', labelBn: 'পরীক্ষার্থী (বিজ্ঞান)' },
+    { classCode: 'পরীক্ষার্থী', groupCode: 'মানবিক', labelBn: 'পরীক্ষার্থী (মানবিক)' },
+  ];
+  return items.map((it) => ({
+    ...it,
+    amount: Number((matrix[it.classCode] && matrix[it.classCode][it.groupCode]) ?? DEFAULT_FEE_MATRIX[it.classCode][it.groupCode]),
+  }));
+}
 
 export function normalizeClassValue(rawClass) {
   const text = String(rawClass || '').trim();

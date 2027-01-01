@@ -17,7 +17,7 @@ var CONFIG = {
   SMS_ENABLED: true,
   INSTITUTE_NAME: 'ব্রিলিয়ান্ট প্রাইভেট সেন্টার',
   RECEIPT_HEADER_NAME: 'ব্রিলিয়ান্ট একাডেমিক প্রাইভেট অ্যান্ড কোচিং সেন্টার',
-  CUTOFF_HOUR: 24, // 24 = যেকোনো সময় স্ক্যান চলবে (সন্ধ্যা ৬টা লিমিট চাইলে 18 দিন)
+  CUTOFF_HOUR: null, // সময়সীমা বন্ধ করা আছে — যখন খুশি QR স্ক্যান করা যাবে
   CUTOFF_MINUTE: 0,
   AUTO_ABSENT_SMS: false
 };
@@ -247,6 +247,9 @@ function doPost(e) {
 
       case 'updateLedger':
         return jsonOut_(updateLedgerInSheet_(req.ledger, req.student));
+
+      case 'updateFeeRates':
+        return jsonOut_(updateFeeRatesFromWeb_(req.feeItems));
 
       case 'syncExamMatrix':
         return jsonOut_(syncExamMatrixFromWeb_(req));
@@ -794,10 +797,7 @@ function markPresentInCurrentMonth(rawIdOrQr) {
   if (!studentId) return { ok: false, msg: 'অবৈধ QR কোড।' };
 
   var cur = getCurrentYearMonth_();
-  var cutoffHour = Number(getProp_('ATTENDANCE_CUTOFF_HOUR', String(CONFIG.CUTOFF_HOUR)));
-  if (cutoffHour < 24 && (cur.hour > cutoffHour || (cur.hour === cutoffHour && cur.minute > CONFIG.CUTOFF_MINUTE))) {
-    return { ok: false, msg: studentId + ' — সন্ধ্যা ' + cutoffHour + ':০০টার পর স্ক্যান গ্রহণযোগ্য নয়।' };
-  }
+  // QR স্ক্যানের সময়সীমা আপাতত বন্ধ রাখা হয়েছে — যেকোনো সময় স্ক্যান করা যাবে।
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tabName = getMonthTabName_(cur.year, cur.month);
@@ -920,30 +920,78 @@ function markAbsentInCurrentMonthNoSms() {
 function getStandardMonthlyFee_(className, groupName) {
   var cls = String(className || '').trim();
   var grp = String(groupName || '').trim();
+  var normalizedGrp = /মানবিক|arts|humanities/i.test(grp) ? 'মানবিক' : (/বিজ্ঞান|science/i.test(grp) ? 'বিজ্ঞান' : 'সাধারণ');
+  var normalizedCls = cls;
+  if (cls === '6' || cls.indexOf('৬') !== -1) normalizedCls = '৬ষ্ঠ';
+  else if (cls === '7' || cls.indexOf('৭') !== -1) normalizedCls = '৭ম';
+  else if (cls === '8' || cls.indexOf('৮') !== -1) normalizedCls = '৮ম';
+  else if (cls === '9' || cls.indexOf('৯') !== -1) normalizedCls = '৯ম';
+  else if (cls === '10' || cls.indexOf('১০') !== -1) normalizedCls = '১০ম';
+  else if (cls.indexOf('পরীক্ষার্থী') !== -1 || /candidate/i.test(cls)) normalizedCls = 'পরীক্ষার্থী';
 
-  if (cls === '৬ষ্ঠ' || cls === '6') return 400;
-  if (cls === '৭ম' || cls === '7') return 400;
-  if (cls === '৮ম' || cls === '8') return 450;
+  // Check custom rates saved from the website dashboard
+  try {
+    var savedJson = getProp_('FEE_RATES_JSON', '');
+    if (savedJson) {
+      var saved = JSON.parse(savedJson);
+      if (saved && saved[normalizedCls] && saved[normalizedCls][normalizedGrp] !== undefined) {
+        return Number(saved[normalizedCls][normalizedGrp]);
+      }
+    }
+  } catch (e) {}
 
-  if (cls === '৯ম' || cls === '9') {
-    if (/মানবিক|arts|humanities/i.test(grp)) return 450;
-    if (/বিজ্ঞান|science/i.test(grp)) return 500;
+  if (normalizedCls === '৬ষ্ঠ') return 400;
+  if (normalizedCls === '৭ম') return 400;
+  if (normalizedCls === '৮ম') return 450;
+
+  if (normalizedCls === '৯ম') {
+    if (normalizedGrp === 'মানবিক') return 450;
+    if (normalizedGrp === 'বিজ্ঞান') return 500;
     return 0;
   }
 
-  if (cls === '১০ম' || cls === '10') {
-    if (/মানবিক|arts|humanities/i.test(grp)) return 500;
-    if (/বিজ্ঞান|science/i.test(grp)) return 550;
+  if (normalizedCls === '১০ম') {
+    if (normalizedGrp === 'মানবিক') return 500;
+    if (normalizedGrp === 'বিজ্ঞান') return 550;
     return 0;
   }
 
-  if (cls.indexOf('পরীক্ষার্থী') !== -1 || /candidate/i.test(cls)) {
-    if (/মানবিক|arts|humanities/i.test(grp)) return 550;
-    if (/বিজ্ঞান|science/i.test(grp)) return 600;
+  if (normalizedCls === 'পরীক্ষার্থী') {
+    if (normalizedGrp === 'মানবিক') return 550;
+    if (normalizedGrp === 'বিজ্ঞান') return 600;
     return 0;
   }
 
   return 0;
+}
+
+function updateFeeRatesFromWeb_(feeItems) {
+  if (!Array.isArray(feeItems) || !feeItems.length) {
+    return { ok: false, message: 'No fee items provided' };
+  }
+  var matrix = {};
+  var rows = [];
+  for (var i = 0; i < feeItems.length; i++) {
+    var it = feeItems[i];
+    var cls = String(it.classCode || '').trim();
+    var grp = String(it.groupCode || 'সাধারণ').trim();
+    var amt = Number(it.amount || 0);
+    if (!cls) continue;
+    if (!matrix[cls]) matrix[cls] = {};
+    matrix[cls][grp] = amt;
+    rows.push([cls, grp, amt]);
+  }
+  PropertiesService.getScriptProperties().setProperty('FEE_RATES_JSON', JSON.stringify(matrix));
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var rateSh = ss.getSheetByName('Fee_Rates') || ss.insertSheet('Fee_Rates');
+  rateSh.clear();
+  rateSh.appendRow(['Class', 'Group', 'Monthly_Fee']);
+  if (rows.length) {
+    rateSh.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+  rateSh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#f1f5f9');
+  return { ok: true, count: rows.length };
 }
 
 function setupFeeModuleSheets() {

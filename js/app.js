@@ -5,6 +5,8 @@
 import {
   classRequiresGroup,
   getMonthlyFee,
+  getFlatFeeItems,
+  setFeeMatrix,
   normalizeGroupForClass,
   normalizeClassValue,
   formatClassGroupBn,
@@ -47,6 +49,7 @@ import {
   deletePaymentFromSheet,
   updateLedgerInSheet,
   syncExamMatrixToSheet,
+  syncFeeRatesToSheet,
   uploadReceiptPdfToDrive,
 } from './gas-client.js';
 
@@ -1112,8 +1115,87 @@ function setupMonthlySmsHandlers() {
 
 // ---------- DASHBOARD & SETTINGS ----------
 
+function getSelectedDashboardMonthKey() {
+  const y = document.getElementById('dashboard-year-select')?.value || String(new Date().getFullYear());
+  const m = document.getElementById('dashboard-month-select')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function renderDashboardFeeRatesEditor() {
+  const host = document.getElementById('dashboard-fee-grid');
+  if (!host) return;
+  const items = getFlatFeeItems();
+  host.innerHTML = items
+    .map(
+      (it) => `
+      <div class="fee-chip">
+        <span>${escapeHtml(it.labelBn)}</span>
+        <span class="fee-chip-input-wrap">
+          <input type="number" min="0" step="1" class="fee-rate-input"
+            data-fee-class="${escapeHtml(it.classCode)}"
+            data-fee-group="${escapeHtml(it.groupCode)}"
+            value="${Number(it.amount)}" />
+          <strong>৳</strong>
+        </span>
+      </div>`
+    )
+    .join('');
+}
+
+function setupDashboardHandlers() {
+  const now = new Date();
+  const ySel = document.getElementById('dashboard-year-select');
+  const mSel = document.getElementById('dashboard-month-select');
+  const curY = String(now.getFullYear());
+  const curM = String(now.getMonth() + 1).padStart(2, '0');
+  if (ySel && [...ySel.options].some((o) => o.value === curY)) ySel.value = curY;
+  if (mSel) mSel.value = curM;
+
+  ySel?.addEventListener('change', refreshDashboard);
+  mSel?.addEventListener('change', refreshDashboard);
+
+  renderDashboardFeeRatesEditor();
+
+  document.getElementById('btn-save-fee-rates')?.addEventListener('click', async () => {
+    const inputs = document.querySelectorAll('.fee-rate-input');
+    const matrix = {};
+    const flatItems = [];
+
+    for (const inp of inputs) {
+      const cls = inp.dataset.feeClass;
+      const grp = inp.dataset.feeGroup;
+      const amt = Number(inp.value);
+      if (!Number.isFinite(amt) || amt < 0) {
+        showToast('বেতনের পরিমাণ ০ বা তার বেশি হতে হবে।', 'error');
+        return;
+      }
+      if (!matrix[cls]) matrix[cls] = {};
+      matrix[cls][grp] = amt;
+      flatItems.push({ classCode: cls, groupCode: grp, amount: amt });
+    }
+
+    try {
+      setFeeMatrix(matrix, { persist: true });
+      await dbService.saveFeeMatrixSettings(matrix);
+      syncFeeRatesToSheet(flatItems).catch(() => {});
+      syncAdmissionFeePreview();
+      renderDashboardFeeRatesEditor();
+      showToast('মাসিক বেতনের হার সফলভাবে সংরক্ষণ হয়েছে!', 'success');
+    } catch (err) {
+      showToast(`বেতনের হার সংরক্ষণে ত্রুটি: ${err.message}`, 'error');
+    }
+  });
+}
+
 async function refreshDashboard() {
-  const stats = await dbService.getDashboardStats();
+  const monthKey = getSelectedDashboardMonthKey();
+  const stats = await dbService.getDashboardStats(monthKey, getTodayDateKey());
+  const monthLabel = formatMonthBn(monthKey);
+  const collectedLabel = document.getElementById('stat-collected-label');
+  const dueLabel = document.getElementById('stat-due-label');
+  if (collectedLabel) collectedLabel.textContent = `${monthLabel}-এর আয় / আদায়`;
+  if (dueLabel) dueLabel.textContent = `${monthLabel}-এর বকেয়া`;
+
   document.getElementById('stat-total-students').textContent = String(stats.activeStudents);
   document.getElementById('stat-today-present').textContent = String(stats.todayPresent);
   document.getElementById('stat-month-collected').textContent = `${stats.monthCollected} ৳`;
@@ -1663,7 +1745,16 @@ function setupExamHandlers() {
 // ---------- GLOBAL REFRESH ----------
 
 async function refreshAllViews({ skipInitialSync = false } = {}) {
-  cachedStudents = await dbService.getStudents();
+  const [studentsList, remoteFeeMatrix] = await Promise.all([
+    dbService.getStudents(),
+    dbService.getFeeMatrixSettings(),
+  ]);
+  if (remoteFeeMatrix) {
+    setFeeMatrix(remoteFeeMatrix, { persist: true });
+    renderDashboardFeeRatesEditor();
+    syncAdmissionFeePreview();
+  }
+  cachedStudents = studentsList;
 
   // Populate Fee Student Dropdown (Active students first)
   const selectEl = document.getElementById('fee-student-select');
@@ -1736,6 +1827,7 @@ function escapeHtml(str) {
 // ---------- INIT ----------
 setupTabs();
 setupAuthHandlers();
+setupDashboardHandlers();
 setupAdmissionHandlers();
 setupAttendanceHandlers();
 setupFeeHandlers();

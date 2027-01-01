@@ -1182,6 +1182,41 @@ export class CoachingDatabase {
     };
   }
 
+  // ---------- CUSTOM FEE MATRIX SETTINGS ----------
+
+  async getFeeMatrixSettings() {
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      return (store.settings && store.settings.fee_matrix) || null;
+    }
+    try {
+      const snap = await getDoc(doc(this.db, 'settings', 'fee_matrix'));
+      return snap.exists() ? (snap.data().matrix || null) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveFeeMatrixSettings(matrix) {
+    if (!this.isCloud) {
+      const store = loadDemoStore();
+      if (!store.settings) store.settings = {};
+      store.settings.fee_matrix = matrix;
+      saveDemoStore(store);
+      return matrix;
+    }
+    await setDoc(
+      doc(this.db, 'settings', 'fee_matrix'),
+      {
+        matrix,
+        updatedAtIso: new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return matrix;
+  }
+
   // ---------- EXCEL-STYLE EXAM MATRIX ----------
 
   async getAllAttendanceRecords() {

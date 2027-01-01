@@ -63,6 +63,36 @@
     <main class="container">
       <!-- 1. DASHBOARD -->
       <section class="tab-panel active" id="tab-dashboard">
+        <div class="card" style="padding:12px 16px;margin-bottom:14px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <strong style="font-size:0.92rem;">মাসভিত্তিক আয় ও বকেয়ার হিসাব</strong>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="dashboard-year-select" style="width:auto;" aria-label="সাল নির্বাচন">
+                <option value="2025">২০২৫</option>
+                <option value="2026">২০২৬</option>
+                <option value="2027">২০২৭</option>
+                <option value="2028">২০২৮</option>
+                <option value="2029">২০২৯</option>
+                <option value="2030">২০৩০</option>
+              </select>
+              <select id="dashboard-month-select" style="width:auto;" aria-label="মাস নির্বাচন">
+                <option value="01">জানুয়ারি</option>
+                <option value="02">ফেব্রুয়ারি</option>
+                <option value="03">মার্চ</option>
+                <option value="04">এপ্রিল</option>
+                <option value="05">মে</option>
+                <option value="06">জুন</option>
+                <option value="07">জুলাই</option>
+                <option value="08">আগস্ট</option>
+                <option value="09">সেপ্টেম্বর</option>
+                <option value="10">অক্টোবর</option>
+                <option value="11">নভেম্বর</option>
+                <option value="12">ডিসেম্বর</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <div class="grid-stats">
           <div class="stat-card">
             <div class="stat-label">মোট সক্রিয় শিক্ষার্থী</div>
@@ -73,28 +103,21 @@
             <div class="stat-value" id="stat-today-present">0</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">চলতি মাসে আদায়</div>
+            <div class="stat-label" id="stat-collected-label">মাসিক আয় / আদায়</div>
             <div class="stat-value" id="stat-month-collected">0 ৳</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">চলতি মাসের বকেয়া</div>
+            <div class="stat-label" id="stat-due-label">মাসিক বকেয়া</div>
             <div class="stat-value" id="stat-month-due">0 ৳</div>
           </div>
         </div>
 
         <div class="card">
-          <h2 class="card-title">নির্ধারিত মাসিক বেতনের হার</h2>
-          <div class="fee-chip-grid">
-            <div class="fee-chip"><span>৬ষ্ঠ শ্রেণি</span><strong>৪০০ ৳</strong></div>
-            <div class="fee-chip"><span>৭ম শ্রেণি</span><strong>৪০০ ৳</strong></div>
-            <div class="fee-chip"><span>৮ম শ্রেণি</span><strong>৪৫০ ৳</strong></div>
-            <div class="fee-chip"><span>৯ম শ্রেণি (বিজ্ঞান)</span><strong>৫০০ ৳</strong></div>
-            <div class="fee-chip"><span>৯ম শ্রেণি (মানবিক)</span><strong>৪৫০ ৳</strong></div>
-            <div class="fee-chip"><span>১০ম শ্রেণি (বিজ্ঞান)</span><strong>৫৫০ ৳</strong></div>
-            <div class="fee-chip"><span>১০ম শ্রেণি (মানবিক)</span><strong>৫০০ ৳</strong></div>
-            <div class="fee-chip"><span>পরীক্ষার্থী (বিজ্ঞান)</span><strong>৬০০ ৳</strong></div>
-            <div class="fee-chip"><span>পরীক্ষার্থী (মানবিক)</span><strong>৫৫০ ৳</strong></div>
+          <div class="card-title" style="flex-wrap:wrap;">
+            <span>নির্ধারিত মাসিক বেতনের হার</span>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-fee-rates">বেতনের হার সংরক্ষণ করুন</button>
           </div>
+          <div class="fee-chip-grid" id="dashboard-fee-grid"></div>
         </div>
 
         <div class="card">

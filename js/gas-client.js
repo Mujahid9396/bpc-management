@@ -138,6 +138,12 @@ export async function syncExamMatrixToSheet({ tabLabel, exams, rows, classTotalF
   });
 }
 
+export async function syncFeeRatesToSheet(feeItems) {
+  const cfg = getRuntimeConfig();
+  if (!cfg.autoSheetSync) return { ok: true, skipped: true };
+  return postToGas('updateFeeRates', { feeItems });
+}
+
 export async function uploadReceiptPdfToDrive({
   receiptNo,
   monthKey,

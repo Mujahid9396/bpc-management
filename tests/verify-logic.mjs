@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {
   getMonthlyFee,
+  setFeeMatrix,
+  getFlatFeeItems,
+  DEFAULT_FEE_MATRIX,
   extractClassCode,
   normalizeGroupForClass,
   formatClassGroupBn,
@@ -167,5 +170,12 @@ assert.equal(resolveStudentSession({ admissionDate: '2026-12-31', studentId: 'ST
 assert.equal(resolveStudentSession({ studentId: 'STD-2026-1104' }), '2026');
 assert.equal(resolveExamSession({ session: '2027', date: '2026-12-31' }), '2027');
 assert.equal(resolveExamSession({ date: '2026-12-31' }), '2026');
+
+// 9. Verify dynamic custom fee matrix update
+assert.equal(getFlatFeeItems().length, 9);
+setFeeMatrix({ ...DEFAULT_FEE_MATRIX, '৬ষ্ঠ': { 'সাধারণ': 420 } }, { persist: false });
+assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 420);
+setFeeMatrix(DEFAULT_FEE_MATRIX, { persist: false });
+assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 400);
 
 console.log('ALL_LOGIC_TESTS_PASSED');
