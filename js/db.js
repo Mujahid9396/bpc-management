@@ -489,8 +489,15 @@ export class CoachingDatabase {
 
     if (!this.isCloud) {
       const store = loadDemoStore();
-      if (store.attendance[attendanceId]) {
-        return { duplicate: true, record: store.attendance[attendanceId] };
+      const prev = store.attendance[attendanceId];
+      if (prev) {
+        const prevStatus = String(prev.status || 'P').toUpperCase();
+        if (prevStatus === 'P' || prevStatus === 'PRESENT') {
+          return { duplicate: true, record: prev };
+        }
+        store.attendance[attendanceId] = record;
+        saveDemoStore(store);
+        return { duplicate: false, updatedFrom: prevStatus, record };
       }
       store.attendance[attendanceId] = record;
       saveDemoStore(store);
@@ -500,7 +507,16 @@ export class CoachingDatabase {
     const attRef = doc(this.db, 'attendance', attendanceId);
     const existing = await getDoc(attRef);
     if (existing.exists()) {
-      return { duplicate: true, record: existing.data() };
+      const prev = existing.data();
+      const prevStatus = String(prev.status || 'P').toUpperCase();
+      if (prevStatus === 'P' || prevStatus === 'PRESENT') {
+        return { duplicate: true, record: prev };
+      }
+      await setDoc(attRef, {
+        ...record,
+        timestamp: serverTimestamp(),
+      });
+      return { duplicate: false, updatedFrom: prevStatus, record };
     }
 
     await setDoc(attRef, {

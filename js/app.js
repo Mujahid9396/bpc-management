@@ -454,12 +454,14 @@ async function handleAttendanceInput(rawCode) {
       playBeep(false);
       banner.style.background = 'var(--warning-bg)';
       banner.style.color = 'var(--warning)';
-      banner.textContent = `${student.name} (${student.studentId})-এর আজকের হাজিরা ইতোমধ্যে (${res.record.timeFormatted}) রেকর্ড করা আছে।`;
+      banner.textContent = `${student.name} (${student.studentId})-এর আজকের উপস্থিতি (P) ইতোমধ্যে (${res.record.timeFormatted}) রেকর্ড করা আছে।`;
     } else {
       playBeep(true);
       banner.style.background = 'var(--success-bg)';
       banner.style.color = 'var(--success)';
-      banner.textContent = `উপস্থিতি রেকর্ড সফল: ${student.name} (${student.studentId}) — সময়: ${res.record.timeFormatted}`;
+      banner.textContent = res.updatedFrom
+        ? `হাজিরা আপডেট সফল (${res.updatedFrom} → P): ${student.name} (${student.studentId}) — সময়: ${res.record.timeFormatted}`
+        : `উপস্থিতি রেকর্ড সফল: ${student.name} (${student.studentId}) — সময়: ${res.record.timeFormatted}`;
 
       syncAttendanceToSheet(res.record)
         .then((syncRes) => {
