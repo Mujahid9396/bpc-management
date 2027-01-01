@@ -8,6 +8,8 @@ import {
   normalizeBdPhone,
   applyPaymentToLedger,
   buildAnnualPaymentSummary,
+  resolveStudentSession,
+  resolveExamSession,
 } from '../js/fees.js';
 import {
   computeClassExamMatrix,
@@ -158,5 +160,12 @@ const xlsHtml = buildClassExamExcelHtml({ classLabel: '৯ম শ্রেণি
 assert.match(xlsHtml, /background-color:#dc2626;color:#ffffff/);
 assert.equal(toBanglaOrdinal(1), '১ম');
 assert.equal(toBanglaOrdinal(6), '৬তম');
+
+// 8. Verify session resolution for students and exams
+assert.equal(resolveStudentSession({ session: '2027', admissionDate: '2026-12-31' }), '2027');
+assert.equal(resolveStudentSession({ admissionDate: '2026-12-31', studentId: 'STD-2026-1104' }), '2026');
+assert.equal(resolveStudentSession({ studentId: 'STD-2026-1104' }), '2026');
+assert.equal(resolveExamSession({ session: '2027', date: '2026-12-31' }), '2027');
+assert.equal(resolveExamSession({ date: '2026-12-31' }), '2026');
 
 console.log('ALL_LOGIC_TESTS_PASSED');

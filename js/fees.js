@@ -194,6 +194,32 @@ export function formatMonthBn(monthKey) {
   return `${BANGLA_MONTHS[idx]} ${y}`;
 }
 
+export function resolveStudentSession(student) {
+  if (!student) return String(new Date().getFullYear());
+  const raw = String(student.session || '').trim();
+  if (/^\d{4}(?:-\d{2,4})?$/.test(raw)) return raw;
+  const adm = String(student.admissionDate || '').trim();
+  const isoMatch = adm.match(/^(\d{4})-\d{2}-\d{2}/);
+  if (isoMatch) return isoMatch[1];
+  const slashMatch = adm.match(/\b(20\d{2})\b/);
+  if (slashMatch) return slashMatch[1];
+  const idMatch = String(student.studentId || '').match(/(?:STD|CC)-(\d{4})-/i);
+  if (idMatch) return idMatch[1];
+  return String(new Date().getFullYear());
+}
+
+export function resolveExamSession(exam) {
+  if (!exam) return String(new Date().getFullYear());
+  const raw = String(exam.session || '').trim();
+  if (/^\d{4}(?:-\d{2,4})?$/.test(raw)) return raw;
+  const dt = String(exam.date || '').trim();
+  const isoMatch = dt.match(/^(\d{4})-\d{2}-\d{2}/);
+  if (isoMatch) return isoMatch[1];
+  const yearMatch = dt.match(/\b(20\d{2})\b/);
+  if (yearMatch) return yearMatch[1];
+  return String(new Date().getFullYear());
+}
+
 function normalizeAdmissionMonthKey(rawDate) {
   const s = String(rawDate || '').trim();
   if (!s) return '';

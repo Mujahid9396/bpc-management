@@ -8,6 +8,7 @@ import {
   normalizeGroupForClass,
   normalizeClassValue,
   formatClassGroupBn,
+  resolveStudentSession,
   getCurrentMonthKey,
   getTodayDateKey,
   formatMonthBn,
@@ -185,7 +186,12 @@ function showIdCard(student) {
 }
 
 function setupAdmissionHandlers() {
+  const defaultSession = String(new Date().getFullYear());
   document.getElementById('adm-date').value = getTodayDateKey();
+  const admSessionEl = document.getElementById('adm-session');
+  if (admSessionEl && [...admSessionEl.options].some((o) => o.value === defaultSession)) {
+    admSessionEl.value = defaultSession;
+  }
   document.getElementById('adm-class').addEventListener('change', syncAdmissionFeePreview);
   document.getElementById('adm-group').addEventListener('change', syncAdmissionFeePreview);
   syncAdmissionFeePreview();
@@ -193,6 +199,7 @@ function setupAdmissionHandlers() {
   document.getElementById('admission-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const sendSms = document.getElementById('adm-send-sms').checked;
+    const chosenSession = document.getElementById('adm-session').value;
 
     try {
       const student = await dbService.createStudent(
@@ -202,7 +209,7 @@ function setupAdmissionHandlers() {
           guardianPhone: document.getElementById('adm-phone').value,
           classCode: document.getElementById('adm-class').value,
           groupCode: document.getElementById('adm-group').value,
-          batchName: document.getElementById('adm-batch').value,
+          session: chosenSession,
           admissionDate: document.getElementById('adm-date').value,
           admissionFee: document.getElementById('adm-fee').value,
           notes: document.getElementById('adm-notes').value,
@@ -218,7 +225,7 @@ function setupAdmissionHandlers() {
       }
       e.target.reset();
       document.getElementById('adm-date').value = getTodayDateKey();
-      document.getElementById('adm-batch').value = 'সকাল ব্যাচ';
+      document.getElementById('adm-session').value = chosenSession;
       document.getElementById('adm-send-sms').checked = true;
       syncAdmissionFeePreview();
 
@@ -357,7 +364,7 @@ function renderStudentsTable() {
       <tr>
         <td><strong>${escapeHtml(s.studentId)}</strong></td>
         <td>${escapeHtml(s.name)}</td>
-        <td>${escapeHtml(s.classGroupLabel)}</td>
+        <td>${escapeHtml(s.classGroupLabel)}<br><small style="color:var(--muted);">সেশন: ${escapeHtml(resolveStudentSession(s))}</small></td>
         <td>${escapeHtml(s.guardianName)}<br><small>${escapeHtml(displayPhone)}</small></td>
         <td><strong>${Number(s.monthlyFee)} ৳</strong></td>
         <td>${statusBadge}</td>
@@ -1269,19 +1276,25 @@ function buildAbsentLookupForClass(students, allAttendance) {
 let lastExamMatrixState = null;
 
 async function refreshExamMatrixView() {
+  const session = document.getElementById('exam-session-select').value || 'all';
   const cls = document.getElementById('exam-class-select').value;
   const grp = normalizeGroupForClass(cls, document.getElementById('exam-group-select').value);
   const sortByRank = document.getElementById('exam-sort-rank').checked;
   const hideInactive = document.getElementById('exam-hide-inactive').checked;
 
-  const classStudents = cachedStudents.filter(
-    (s) =>
+  const classStudents = cachedStudents.filter((s) => {
+    const matchClass =
       normalizeClassValue(s.classCode) === normalizeClassValue(cls) &&
-      normalizeGroupForClass(s.classCode, s.groupCode) === grp
-  );
+      normalizeGroupForClass(s.classCode, s.groupCode) === grp;
+    if (!matchClass) return false;
+    if (session !== 'all') {
+      return resolveStudentSession(s) === session;
+    }
+    return true;
+  });
 
   const [exams, marksByStudent, allAtt] = await Promise.all([
-    dbService.getExamColumns(cls, grp),
+    dbService.getExamColumns(cls, grp, session === 'all' ? '' : session),
     dbService.getExamMarksForClass(cls, grp),
     dbService.getAllAttendanceRecords(),
   ]);
@@ -1297,9 +1310,12 @@ async function refreshExamMatrixView() {
   });
 
   lastExamMatrixState = {
+    session,
     cls,
     grp,
-    classLabel: formatClassGroupBn(cls, grp),
+    classLabel: session === 'all'
+      ? formatClassGroupBn(cls, grp)
+      : `${formatClassGroupBn(cls, grp)} — সেশন ${session}`,
     classStudents,
     marksByStudent,
     absentLookup,
@@ -1490,6 +1506,12 @@ async function applyAbsentZerosToExamMatrix({ silent = false } = {}) {
 
 function setupExamHandlers() {
   syncExamGroupSelector();
+  const examSessionEl = document.getElementById('exam-session-select');
+  const curYearStr = String(new Date().getFullYear());
+  if (examSessionEl && [...examSessionEl.options].some((o) => o.value === curYearStr)) {
+    examSessionEl.value = curYearStr;
+  }
+  examSessionEl.addEventListener('change', refreshExamMatrixView);
   document.getElementById('exam-class-select').addEventListener('change', () => {
     syncExamGroupSelector();
     refreshExamMatrixView();
@@ -1515,12 +1537,14 @@ function setupExamHandlers() {
   document.getElementById('exam-column-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const editId = document.getElementById('exam-col-edit-id').value.trim();
+    const sessionSelVal = document.getElementById('exam-session-select').value;
     const cls = document.getElementById('exam-class-select').value;
     const grp = normalizeGroupForClass(cls, document.getElementById('exam-group-select').value);
     const subject = document.getElementById('exam-col-subject').value.trim();
     const date = document.getElementById('exam-col-date').value;
     const fullMarks = Number(document.getElementById('exam-col-full').value);
     const autoAbsent = document.getElementById('exam-col-auto-absent').checked;
+    const examSession = sessionSelVal && sessionSelVal !== 'all' ? sessionSelVal : String(date || '').slice(0, 4);
 
     try {
       if (editId) {
@@ -1534,6 +1558,7 @@ function setupExamHandlers() {
         await dbService.createExamColumn({
           classCode: cls,
           groupCode: grp,
+          session: examSession,
           subject,
           date,
           fullMarks,
@@ -1558,16 +1583,17 @@ function setupExamHandlers() {
 
   document.getElementById('btn-exam-download-xls').addEventListener('click', () => {
     if (!lastExamMatrixState) return;
-    const { cls, grp, classLabel, matrix } = lastExamMatrixState;
+    const { session, cls, grp, classLabel, matrix } = lastExamMatrixState;
     const html = buildClassExamExcelHtml({ classLabel, matrix });
     const blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Exam-Results-${cls}-${grp}.xls`;
+    const fileName = `Exam-Results-${session}-${cls}-${grp}.xls`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`Exam-Results-${cls}-${grp}.xls ডাউনলোড হয়েছে!`, 'success');
+    showToast(`${fileName} ডাউনলোড হয়েছে!`, 'success');
   });
 
   document.getElementById('btn-exam-download-pdf').addEventListener('click', async () => {
@@ -1591,9 +1617,10 @@ function setupExamHandlers() {
         w = (canvas.width * h) / canvas.height;
       }
       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', margin, margin, w, h);
-      const { cls, grp } = lastExamMatrixState;
-      pdf.save(`Exam-Results-${cls}-${grp}.pdf`);
-      showToast(`Exam-Results-${cls}-${grp}.pdf ডাউনলোড হয়েছে!`, 'success');
+      const { session, cls, grp } = lastExamMatrixState;
+      const pdfName = `Exam-Results-${session}-${cls}-${grp}.pdf`;
+      pdf.save(pdfName);
+      showToast(`${pdfName} ডাউনলোড হয়েছে!`, 'success');
     } catch (err) {
       showToast(`PDF তৈরি ত্রুটি: ${err.message}`, 'error');
     }
@@ -1601,8 +1628,8 @@ function setupExamHandlers() {
 
   document.getElementById('btn-exam-sync-sheet').addEventListener('click', async () => {
     if (!lastExamMatrixState) return;
-    const { cls, grp, matrix } = lastExamMatrixState;
-    const tabLabel = `Exam_${cls}_${grp}`;
+    const { session, cls, grp, matrix } = lastExamMatrixState;
+    const tabLabel = `Exam_${session}_${cls}_${grp}`;
     const payloadRows = matrix.rows
       .filter((r) => !r.isInactive)
       .map((r) => ({

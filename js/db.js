@@ -31,6 +31,8 @@ import {
   normalizeBdPhone,
   applyPaymentToLedger,
   buildAnnualPaymentSummary,
+  resolveStudentSession,
+  resolveExamSession,
   getCurrentMonthKey,
   getTodayDateKey,
 } from './fees.js';
@@ -107,6 +109,7 @@ export class CoachingDatabase {
     const admissionDate = input.admissionDate || getTodayDateKey();
     const admissionMonth = admissionDate.slice(0, 7) || getCurrentMonthKey();
     const year = admissionDate.slice(0, 4) || String(new Date().getFullYear());
+    const session = String(input.session || year).trim();
     const prefix = `STD-${year}-${classNumCode}`;
 
     if (!this.isCloud) {
@@ -127,7 +130,8 @@ export class CoachingDatabase {
         groupCode,
         classGroupLabel: formatClassGroupBn(classCode, groupCode),
         monthlyFee,
-        batchName: String(input.batchName || 'সকাল ব্যাচ').trim(),
+        session,
+        batchName: session,
         rollNo: String(input.rollNo || '').trim(),
         admissionDate,
         admissionFee: Number(input.admissionFee || 0),
@@ -174,7 +178,8 @@ export class CoachingDatabase {
         groupCode,
         classGroupLabel: formatClassGroupBn(classCode, groupCode),
         monthlyFee,
-        batchName: String(input.batchName || 'সকাল ব্যাচ').trim(),
+        session,
+        batchName: session,
         rollNo: String(input.rollNo || '').trim(),
         admissionDate,
         admissionFee: Number(input.admissionFee || 0),
@@ -365,6 +370,11 @@ export class CoachingDatabase {
       const status = String(raw.status || 'Active').toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
 
       const prev = existingMap.get(studentId);
+      const resolvedSession = resolveStudentSession({
+        session: raw.session || (prev && prev.session) || '',
+        admissionDate: raw.admissionDate || (prev && prev.admissionDate) || '',
+        studentId,
+      });
       const merged = {
         studentId,
         qrToken: (prev && prev.qrToken) || studentId,
@@ -376,7 +386,8 @@ export class CoachingDatabase {
         groupCode,
         classGroupLabel: formatClassGroupBn(classCode, groupCode),
         monthlyFee,
-        batchName: (prev && prev.batchName) || 'সকাল ব্যাচ',
+        session: resolvedSession,
+        batchName: (prev && prev.batchName) || resolvedSession,
         rollNo: (prev && prev.rollNo) || '',
         admissionDate: String(raw.admissionDate || (prev && prev.admissionDate) || getTodayDateKey()),
         admissionFee: Number((prev && prev.admissionFee) || 0),
@@ -1182,32 +1193,37 @@ export class CoachingDatabase {
     return snap.docs.map((d) => d.data());
   }
 
-  async getExamColumns(classCode, groupCode) {
+  async getExamColumns(classCode, groupCode, session = '') {
     const cls = normalizeClassValue(classCode);
     const grp = normalizeGroupForClass(cls, groupCode);
     const classKey = `${cls}_${grp}`;
+    const targetSession = String(session || '').trim();
 
+    let list = [];
     if (!this.isCloud) {
       const store = loadDemoStore();
-      return Object.values(store.exam_columns || {})
-        .filter((e) => e.classKey === classKey)
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      list = Object.values(store.exam_columns || {}).filter((e) => e.classKey === classKey);
+    } else {
+      const q = query(collection(this.db, 'exam_columns'), where('classKey', '==', classKey));
+      const snap = await getDocs(q);
+      list = snap.docs.map((d) => d.data());
     }
 
-    const q = query(collection(this.db, 'exam_columns'), where('classKey', '==', classKey));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => d.data())
-      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    if (targetSession && targetSession !== 'all') {
+      list = list.filter((e) => resolveExamSession(e) === targetSession);
+    }
+
+    return list.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
 
-  async createExamColumn({ classCode, groupCode, subject, date, fullMarks }) {
+  async createExamColumn({ classCode, groupCode, session, subject, date, fullMarks }) {
     const cls = normalizeClassValue(classCode);
     const grp = normalizeGroupForClass(cls, groupCode);
     const classKey = `${cls}_${grp}`;
     const sub = String(subject || '').trim();
     const dt = String(date || '').trim();
     const full = Number(fullMarks);
+    const resolvedSession = resolveExamSession({ session, date: dt });
 
     if (!sub) throw new Error('বিষয়ের নাম লিখুন।');
     if (!dt) throw new Error('পরীক্ষার তারিখ নির্বাচন করুন।');
@@ -1219,6 +1235,7 @@ export class CoachingDatabase {
       classKey,
       classCode: cls,
       groupCode: grp,
+      session: resolvedSession,
       subject: sub,
       date: dt,
       fullMarks: full,

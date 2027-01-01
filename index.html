@@ -161,8 +161,15 @@
                   <input type="text" id="adm-monthly-fee" readonly value="400 ৳" />
                 </div>
                 <div class="form-group">
-                  <label for="adm-batch">ব্যাচ সময়</label>
-                  <input type="text" id="adm-batch" value="সকাল ব্যাচ" />
+                  <label for="adm-session">সেশন *</label>
+                  <select id="adm-session" required>
+                    <option value="2025">2025</option>
+                    <option value="2026">2026</option>
+                    <option value="2027">2027</option>
+                    <option value="2028">2028</option>
+                    <option value="2029">2029</option>
+                    <option value="2030">2030</option>
+                  </select>
                 </div>
                 <div class="form-group">
                   <label for="adm-date">ভর্তির তারিখ</label>
@@ -431,6 +438,15 @@
           <div class="card-title" style="flex-wrap:wrap;">
             <span>পরীক্ষা ও অটো রেংকিং ম্যাট্রিক্স (পাস/ফেল নেই • অনুপস্থিত = লাল 0)</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="exam-session-select" style="width:auto;" title="সেশন নির্বাচন">
+                <option value="2025">সেশন: 2025</option>
+                <option value="2026">সেশন: 2026</option>
+                <option value="2027">সেশন: 2027</option>
+                <option value="2028">সেশন: 2028</option>
+                <option value="2029">সেশন: 2029</option>
+                <option value="2030">সেশন: 2030</option>
+                <option value="all">সব সেশন</option>
+              </select>
               <select id="exam-class-select" style="width:auto;">
                 <option value="৬ষ্ঠ">৬ষ্ঠ শ্রেণি</option>
                 <option value="৭ম">৭ম শ্রেণি</option>
