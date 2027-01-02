@@ -685,8 +685,8 @@ export class CoachingDatabase {
   async collectFeePayment({
     student,
     monthKey = getCurrentMonthKey(),
-    payNow,
-    paymentMethod = 'Cash',
+    payNow = 0,
+    discountNow = 0,
     note = '',
     collectedBy = 'admin',
   }) {
@@ -708,13 +708,16 @@ export class CoachingDatabase {
         monthKey,
         monthlyFee,
         paidAmount: 0,
+        discountAmount: 0,
         dueAmount: monthlyFee,
         status: 'unpaid',
       };
 
       const calc = applyPaymentToLedger({
         monthlyFee: existingLedger.monthlyFee,
-        previousPaid: existingLedger.paidAmount,
+        previousPaid: existingLedger.paidAmount || 0,
+        previousDiscount: existingLedger.discountAmount || 0,
+        discountNow,
         payNow,
       });
 
@@ -725,6 +728,7 @@ export class CoachingDatabase {
       const updatedLedger = {
         ...existingLedger,
         paidAmount: calc.paidAmount,
+        discountAmount: calc.discountAmount,
         dueAmount: calc.dueAmount,
         status: calc.status,
         lastReceiptNo: receiptNo,
@@ -743,11 +747,13 @@ export class CoachingDatabase {
         monthKey,
         monthlyFee: calc.monthlyFee,
         previousPaid: calc.previousPaid,
+        previousDiscount: calc.previousDiscount,
+        discountNow: calc.discountNow,
+        totalDiscountAfter: calc.discountAmount,
         paidNow: calc.paidNow,
         totalPaidAfter: calc.paidAmount,
         dueAmount: calc.dueAmount,
         ledgerStatus: calc.status,
-        paymentMethod,
         note,
         collectedBy,
         paidDate: getTodayDateKey(now),
@@ -782,13 +788,16 @@ export class CoachingDatabase {
             monthKey,
             monthlyFee,
             paidAmount: 0,
+            discountAmount: 0,
             dueAmount: monthlyFee,
             status: 'unpaid',
           };
 
       const calc = applyPaymentToLedger({
         monthlyFee: existingLedger.monthlyFee,
-        previousPaid: existingLedger.paidAmount,
+        previousPaid: existingLedger.paidAmount || 0,
+        previousDiscount: existingLedger.discountAmount || 0,
+        discountNow,
         payNow,
       });
 
@@ -798,6 +807,7 @@ export class CoachingDatabase {
       const updatedLedger = {
         ...existingLedger,
         paidAmount: calc.paidAmount,
+        discountAmount: calc.discountAmount,
         dueAmount: calc.dueAmount,
         status: calc.status,
         lastReceiptNo: receiptNo,
@@ -817,11 +827,13 @@ export class CoachingDatabase {
         monthKey,
         monthlyFee: calc.monthlyFee,
         previousPaid: calc.previousPaid,
+        previousDiscount: calc.previousDiscount,
+        discountNow: calc.discountNow,
+        totalDiscountAfter: calc.discountAmount,
         paidNow: calc.paidNow,
         totalPaidAfter: calc.paidAmount,
         dueAmount: calc.dueAmount,
         ledgerStatus: calc.status,
-        paymentMethod,
         note,
         collectedBy,
         paidDate: getTodayDateKey(now),
@@ -909,21 +921,25 @@ export class CoachingDatabase {
   /**
    * Direct edit/reset of a student's monthly fee ledger (e.g. if marked paid by mistake).
    */
-  async updateFeeLedger({ student, monthKey, monthlyFee, paidAmount }) {
+  async updateFeeLedger({ student, monthKey, monthlyFee, discountAmount = 0, paidAmount }) {
     const fee = Number(monthlyFee);
+    const disc = Number(discountAmount);
     const paid = Number(paidAmount);
     if (!Number.isFinite(fee) || fee < 0) {
       throw new Error('মাসিক বেতন ০ বা তার বেশি হতে হবে।');
     }
+    if (!Number.isFinite(disc) || disc < 0) {
+      throw new Error('ডিসকাউন্ট ০ বা তার বেশি হতে হবে।');
+    }
     if (!Number.isFinite(paid) || paid < 0) {
       throw new Error('পরিশোধিত টাকা ০ বা তার বেশি হতে হবে।');
     }
-    if (paid > fee) {
-      throw new Error(`পরিশোধিত টাকা (${paid} ৳) মাসিক বেতনের (${fee} ৳) চেয়ে বেশি হতে পারবে না।`);
+    if (paid + disc > fee) {
+      throw new Error(`পরিশোধিত (${paid} ৳) + ডিসকাউন্ট (${disc} ৳) মাসিক বেতনের (${fee} ৳) চেয়ে বেশি হতে পারবে না।`);
     }
 
-    const due = Math.max(0, fee - paid);
-    const status = due === 0 && fee > 0 ? 'paid' : paid > 0 ? 'partial' : fee === 0 ? 'paid' : 'unpaid';
+    const due = Math.max(0, fee - disc - paid);
+    const status = due === 0 && fee > 0 ? 'paid' : (paid > 0 || disc > 0) ? 'partial' : fee === 0 ? 'paid' : 'unpaid';
     const ledgerId = `${student.studentId}_${monthKey}`;
     const updatedLedger = {
       ledgerId,
@@ -933,6 +949,7 @@ export class CoachingDatabase {
       groupCode: student.groupCode,
       monthKey,
       monthlyFee: fee,
+      discountAmount: disc,
       paidAmount: paid,
       dueAmount: due,
       status,
@@ -971,13 +988,15 @@ export class CoachingDatabase {
       let updatedLedger = null;
       if (existingLedger) {
         const nextPaid = Math.max(0, Number(existingLedger.paidAmount || 0) - Number(payment.paidNow || 0));
+        const nextDiscount = Math.max(0, Number(existingLedger.discountAmount || 0) - Number(payment.discountNow || 0));
         const fee = Number(existingLedger.monthlyFee || payment.monthlyFee || 0);
-        const nextDue = Math.max(0, fee - nextPaid);
+        const nextDue = Math.max(0, fee - nextDiscount - nextPaid);
         updatedLedger = {
           ...existingLedger,
           paidAmount: nextPaid,
+          discountAmount: nextDiscount,
           dueAmount: nextDue,
-          status: nextDue === 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid',
+          status: nextDue === 0 ? 'paid' : (nextPaid > 0 || nextDiscount > 0) ? 'partial' : 'unpaid',
           updatedAtIso: new Date().toISOString(),
         };
         store.fee_ledgers[ledgerId] = updatedLedger;
@@ -1001,13 +1020,15 @@ export class CoachingDatabase {
       if (ledgerSnap.exists()) {
         const cur = ledgerSnap.data();
         const nextPaid = Math.max(0, Number(cur.paidAmount || 0) - Number(payment.paidNow || 0));
+        const nextDiscount = Math.max(0, Number(cur.discountAmount || 0) - Number(payment.discountNow || 0));
         const fee = Number(cur.monthlyFee || payment.monthlyFee || 0);
-        const nextDue = Math.max(0, fee - nextPaid);
+        const nextDue = Math.max(0, fee - nextDiscount - nextPaid);
         updatedLedger = {
           ...cur,
           paidAmount: nextPaid,
+          discountAmount: nextDiscount,
           dueAmount: nextDue,
-          status: nextDue === 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'unpaid',
+          status: nextDue === 0 ? 'paid' : (nextPaid > 0 || nextDiscount > 0) ? 'partial' : 'unpaid',
           updatedAtIso: new Date().toISOString(),
           updatedAt: serverTimestamp(),
         };

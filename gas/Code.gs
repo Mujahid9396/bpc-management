@@ -1339,6 +1339,7 @@ function handlePaymentSmsApi_(payment, coachingNameBn, coachingPhone) {
 
   var shortName = getShortStudentName_(payment.studentName);
   var totalBill = Number(payment.monthlyFee || 0);
+  var totalDiscount = Number(payment.totalDiscountAfter !== undefined ? payment.totalDiscountAfter : (payment.discountNow || 0));
   var totalPaid = payment.totalPaidAfter !== undefined ? Number(payment.totalPaidAfter) : Number(payment.paidNow || 0);
   var dueAmount = Number(payment.dueAmount || 0);
 
@@ -1346,6 +1347,7 @@ function handlePaymentSmsApi_(payment, coachingNameBn, coachingPhone) {
     shortName + '\n\n' +
     dateStrBn + ' তারিখ পর্যন্ত\n' +
     'মোট বিল ' + toBanglaDigits_(totalBill) + '\n' +
+    (totalDiscount > 0 ? 'ডিসকাউন্ট ' + toBanglaDigits_(totalDiscount) + '\n' : '') +
     'পরিশোধ ' + toBanglaDigits_(totalPaid) + '\n' +
     'বর্তমান বাকি ' + toBanglaDigits_(dueAmount) + '\n\n' +
     signatory + '\n' +

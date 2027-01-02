@@ -634,19 +634,33 @@ async function refreshFeeStudentSummary() {
   const studentId = document.getElementById('fee-student-select').value;
   const monthKey = document.getElementById('fee-month-input').value || getCurrentMonthKey();
   const student = cachedStudents.find((s) => s.studentId === studentId);
+  const dueEl = document.getElementById('fee-current-due-display');
+  const discountInput = document.getElementById('fee-discount');
+  const payInput = document.getElementById('fee-pay-now');
 
   if (!student) {
     document.getElementById('fee-monthly-display').value = '0 ৳';
     document.getElementById('fee-prev-paid-display').value = '0 ৳';
-    document.getElementById('fee-current-due-display').value = '0 ৳';
+    dueEl.value = '0 ৳';
+    dueEl.dataset.due = '0';
+    discountInput.value = '0';
+    discountInput.max = '0';
+    payInput.max = '0';
+    payInput.value = '';
     return;
   }
 
   const ledger = await dbService.getFeeLedger(student, monthKey);
+  const prevDisc = Number(ledger.discountAmount || 0);
   document.getElementById('fee-monthly-display').value = `${ledger.monthlyFee} ৳`;
-  document.getElementById('fee-prev-paid-display').value = `${ledger.paidAmount} ৳`;
-  document.getElementById('fee-current-due-display').value = `${ledger.dueAmount} ৳`;
-  const payInput = document.getElementById('fee-pay-now');
+  document.getElementById('fee-prev-paid-display').value =
+    prevDisc > 0
+      ? `${ledger.paidAmount} ৳ (ছাড়: ${prevDisc} ৳)`
+      : `${ledger.paidAmount} ৳`;
+  dueEl.value = `${ledger.dueAmount} ৳`;
+  dueEl.dataset.due = String(ledger.dueAmount);
+  discountInput.value = '0';
+  discountInput.max = String(ledger.dueAmount);
   payInput.max = String(ledger.dueAmount);
   payInput.value = ledger.dueAmount > 0 ? String(ledger.dueAmount) : '';
 }
@@ -703,6 +717,18 @@ function setupFeeHandlers() {
   document.getElementById('fee-month-input').addEventListener('change', refreshFeeStudentSummary);
   document.getElementById('ledger-month-filter').addEventListener('change', refreshLedgersTable);
 
+  document.getElementById('fee-discount').addEventListener('input', () => {
+    const dueEl = document.getElementById('fee-current-due-display');
+    const currentDue = Math.max(0, Number(dueEl.dataset.due || 0));
+    const discountInput = document.getElementById('fee-discount');
+    const payInput = document.getElementById('fee-pay-now');
+    let discountVal = Number(discountInput.value || 0);
+    if (isNaN(discountVal) || discountVal < 0) discountVal = 0;
+    const maxPayable = Math.max(0, currentDue - discountVal);
+    payInput.max = String(maxPayable);
+    payInput.value = String(maxPayable);
+  });
+
   document.getElementById('fee-payment-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const studentId = document.getElementById('fee-student-select').value;
@@ -713,8 +739,8 @@ function setupFeeHandlers() {
     }
 
     const monthKey = document.getElementById('fee-month-input').value || curMonth;
-    const payNow = Number(document.getElementById('fee-pay-now').value);
-    const paymentMethod = document.getElementById('fee-method').value;
+    const discountNow = Number(document.getElementById('fee-discount').value || 0);
+    const payNow = Number(document.getElementById('fee-pay-now').value || 0);
     const note = document.getElementById('fee-note').value.trim();
     const sendSms = document.getElementById('fee-send-sms').checked;
 
@@ -723,13 +749,14 @@ function setupFeeHandlers() {
         student,
         monthKey,
         payNow,
-        paymentMethod,
+        discountNow,
         note,
         collectedBy: currentUserEmail,
       });
 
       showToast(`বেতন জমা ও রিসিট তৈরি সফল: ${payment.receiptNo}`, 'success');
       document.getElementById('fee-note').value = '';
+      document.getElementById('fee-discount').value = '0';
 
       await renderReceiptPreviewAndBackup(payment, {
         autoDownload: true,
@@ -824,20 +851,22 @@ function setupFeeHandlers() {
   // Ledger Edit Modal handlers
   const updateEditPreview = () => {
     const fee = Number(document.getElementById('edit-ledger-monthly-fee').value || 0);
+    const disc = Number(document.getElementById('edit-ledger-discount-amount').value || 0);
     const paid = Number(document.getElementById('edit-ledger-paid-amount').value || 0);
-    const due = Math.max(0, fee - paid);
+    const due = Math.max(0, fee - disc - paid);
     const status =
-      paid > fee
-        ? 'ভুল (বেতনের চেয়ে বেশি)'
+      paid + disc > fee
+        ? 'ভুল (ডিসকাউন্ট + পরিশোধ বেতনের চেয়ে বেশি)'
         : due === 0 && fee > 0
         ? 'পরিশোধিত'
-        : paid > 0
+        : paid > 0 || disc > 0
         ? 'আংশিক'
         : 'বকেয়া';
     document.getElementById('edit-ledger-preview').value = `বকেয়া: ${due} ৳ (${status})`;
   };
 
   document.getElementById('edit-ledger-monthly-fee').addEventListener('input', updateEditPreview);
+  document.getElementById('edit-ledger-discount-amount').addEventListener('input', updateEditPreview);
   document.getElementById('edit-ledger-paid-amount').addEventListener('input', updateEditPreview);
 
   document.getElementById('btn-close-ledger-modal').addEventListener('click', () => {
@@ -849,6 +878,7 @@ function setupFeeHandlers() {
     const studentId = document.getElementById('edit-ledger-student-id').value;
     const monthKey = document.getElementById('edit-ledger-month-key').value;
     const monthlyFee = Number(document.getElementById('edit-ledger-monthly-fee').value);
+    const discountAmount = Number(document.getElementById('edit-ledger-discount-amount').value || 0);
     const paidAmount = Number(document.getElementById('edit-ledger-paid-amount').value);
     const student = cachedStudents.find((s) => s.studentId === studentId);
     if (!student) return;
@@ -858,6 +888,7 @@ function setupFeeHandlers() {
         student,
         monthKey,
         monthlyFee,
+        discountAmount,
         paidAmount,
       });
       document.getElementById('ledger-edit-modal').classList.remove('open');
@@ -871,17 +902,21 @@ function setupFeeHandlers() {
 }
 
 function openLedgerEditModal(ledger) {
+  const mFee = Number(ledger.monthlyFee || 0);
+  const disc = Number(ledger.discountAmount || 0);
+  const paid = Number(ledger.paidAmount || 0);
   document.getElementById('edit-ledger-student-id').value = ledger.studentId;
   document.getElementById('edit-ledger-month-key').value = ledger.monthKey;
   document.getElementById('edit-ledger-student-label').value =
     `${ledger.studentName} (${ledger.studentId}) — ${formatMonthBn(ledger.monthKey)}`;
-  document.getElementById('edit-ledger-monthly-fee').value = Number(ledger.monthlyFee || 0);
-  document.getElementById('edit-ledger-paid-amount').value = Number(ledger.paidAmount || 0);
-  const due = Math.max(0, Number(ledger.monthlyFee || 0) - Number(ledger.paidAmount || 0));
+  document.getElementById('edit-ledger-monthly-fee').value = mFee;
+  document.getElementById('edit-ledger-discount-amount').value = disc;
+  document.getElementById('edit-ledger-paid-amount').value = paid;
+  const due = Math.max(0, mFee - disc - paid);
   const status =
-    due === 0 && Number(ledger.monthlyFee || 0) > 0
+    due === 0 && mFee > 0
       ? 'পরিশোধিত'
-      : Number(ledger.paidAmount || 0) > 0
+      : paid > 0 || disc > 0
       ? 'আংশিক'
       : 'বকেয়া';
   document.getElementById('edit-ledger-preview').value = `বকেয়া: ${due} ৳ (${status})`;
@@ -934,7 +969,11 @@ async function refreshLedgersTable() {
         <td>${escapeHtml(l.studentName)}</td>
         <td>${escapeHtml(l.student?.classGroupLabel || l.classCode)}</td>
         <td>${Number(l.monthlyFee)} ৳</td>
-        <td>${Number(l.paidAmount)} ৳</td>
+        <td>${Number(l.paidAmount)} ৳${
+          Number(l.discountAmount || 0) > 0
+            ? `<br><small style="color:var(--muted);">ছাড়: ${Number(l.discountAmount)} ৳</small>`
+            : ''
+        }</td>
         <td><strong>${Number(l.dueAmount)} ৳</strong></td>
         <td><span class="badge ${badgeClass}">${badgeText}</span></td>
         <td>

@@ -178,4 +178,63 @@ assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 420);
 setFeeMatrix(DEFAULT_FEE_MATRIX, { persist: false });
 assert.equal(getMonthlyFee('৬ষ্ঠ', 'সাধারণ'), 400);
 
+// 10. Verify discount math in applyPaymentToLedger
+const discFull = applyPaymentToLedger({
+  monthlyFee: 600,
+  previousPaid: 0,
+  previousDiscount: 0,
+  discountNow: 100,
+  payNow: 500,
+});
+assert.equal(discFull.discountAmount, 100);
+assert.equal(discFull.paidAmount, 500);
+assert.equal(discFull.dueAmount, 0);
+assert.equal(discFull.status, 'paid');
+
+const discPart1 = applyPaymentToLedger({
+  monthlyFee: 600,
+  previousPaid: 0,
+  previousDiscount: 0,
+  discountNow: 100,
+  payNow: 300,
+});
+assert.equal(discPart1.discountAmount, 100);
+assert.equal(discPart1.paidAmount, 300);
+assert.equal(discPart1.dueAmount, 200);
+assert.equal(discPart1.status, 'partial');
+
+const discPart2 = applyPaymentToLedger({
+  monthlyFee: 600,
+  previousPaid: discPart1.paidAmount,
+  previousDiscount: discPart1.discountAmount,
+  discountNow: 0,
+  payNow: 200,
+});
+assert.equal(discPart2.discountAmount, 100);
+assert.equal(discPart2.paidAmount, 500);
+assert.equal(discPart2.dueAmount, 0);
+assert.equal(discPart2.status, 'paid');
+
+const discWaiver = applyPaymentToLedger({
+  monthlyFee: 600,
+  previousPaid: 0,
+  previousDiscount: 0,
+  discountNow: 600,
+  payNow: 0,
+});
+assert.equal(discWaiver.discountAmount, 600);
+assert.equal(discWaiver.paidAmount, 0);
+assert.equal(discWaiver.dueAmount, 0);
+assert.equal(discWaiver.status, 'paid');
+
+assert.throws(() => {
+  applyPaymentToLedger({
+    monthlyFee: 600,
+    previousPaid: 200,
+    previousDiscount: 100,
+    discountNow: 150,
+    payNow: 200,
+  });
+}, /বকেয়ার চেয়ে বেশি/);
+
 console.log('ALL_LOGIC_TESTS_PASSED');

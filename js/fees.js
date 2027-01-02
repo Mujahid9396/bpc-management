@@ -194,38 +194,63 @@ export function normalizeBdPhone(rawPhone) {
 }
 
 /**
- * Compute updated ledger state after applying a new payment (supports partial payments).
+ * Compute updated ledger state after applying a new payment (supports partial payments and discounts).
  */
-export function applyPaymentToLedger({ monthlyFee, previousPaid = 0, payNow }) {
+export function applyPaymentToLedger({
+  monthlyFee,
+  previousPaid = 0,
+  previousDiscount = 0,
+  discountNow = 0,
+  payNow = 0,
+}) {
   const fee = Number(monthlyFee);
-  const prev = Number(previousPaid);
+  const prevPaid = Number(previousPaid);
+  const prevDiscount = Number(previousDiscount);
+  const discNow = Number(discountNow);
   const now = Number(payNow);
 
   if (!Number.isFinite(fee) || fee <= 0) {
     throw new Error('মাসিক বেতন সঠিক নয়।');
   }
-  if (!Number.isFinite(prev) || prev < 0) {
+  if (!Number.isFinite(prevPaid) || prevPaid < 0) {
     throw new Error('পূর্বের পরিশোধিত টাকা সঠিক নয়।');
   }
-  if (!Number.isFinite(now) || now <= 0) {
-    throw new Error('পরিশোধের পরিমাণ ০-এর বেশি হতে হবে।');
+  if (!Number.isFinite(prevDiscount) || prevDiscount < 0) {
+    throw new Error('পূর্বের ডিসকাউন্ট সঠিক নয়।');
+  }
+  if (!Number.isFinite(discNow) || discNow < 0) {
+    throw new Error('ডিসকাউন্ট ০ বা তার বেশি হতে হবে।');
+  }
+  if (!Number.isFinite(now) || now < 0) {
+    throw new Error('পরিশোধের পরিমাণ ০ বা তার বেশি হতে হবে।');
+  }
+  if (now === 0 && discNow === 0) {
+    throw new Error('পরিশোধ বা ডিসকাউন্টের পরিমাণ ০-এর বেশি হতে হবে।');
   }
 
-  const remainingBefore = Math.max(0, fee - prev);
+  const remainingBefore = Math.max(0, fee - prevPaid - prevDiscount);
   if (remainingBefore <= 0) {
     throw new Error('এই মাসের সম্পূর্ণ বেতন ইতোমধ্যে পরিশোধ করা হয়েছে।');
   }
-  if (now > remainingBefore) {
-    throw new Error(`বকেয়ার চেয়ে বেশি টাকা (${now} ৳) নেওয়া যাবে না। বর্তমান বকেয়া: ${remainingBefore} ৳`);
+  if (now + discNow > remainingBefore) {
+    throw new Error(
+      `বকেয়ার চেয়ে বেশি (জমা ${now} + ডিসকাউন্ট ${discNow} = ${now + discNow} ৳) নেওয়া যাবে না। বর্তমান বকেয়া: ${remainingBefore} ৳`
+    );
   }
 
-  const newPaidAmount = prev + now;
-  const newDueAmount = Math.max(0, fee - newPaidAmount);
+  const newPaidAmount = prevPaid + now;
+  const newDiscountAmount = prevDiscount + discNow;
+  const netPayable = Math.max(0, fee - newDiscountAmount);
+  const newDueAmount = Math.max(0, fee - newDiscountAmount - newPaidAmount);
   const status = newDueAmount === 0 ? 'paid' : 'partial';
 
   return {
     monthlyFee: fee,
-    previousPaid: prev,
+    previousPaid: prevPaid,
+    previousDiscount: prevDiscount,
+    discountNow: discNow,
+    discountAmount: newDiscountAmount,
+    netPayable,
     paidNow: now,
     paidAmount: newPaidAmount,
     dueAmount: newDueAmount,

@@ -344,17 +344,12 @@
                   <input type="text" id="fee-current-due-display" readonly value="0 ৳" />
                 </div>
                 <div class="form-group">
-                  <label for="fee-pay-now">এখন জমা দিচ্ছেন (৳) *</label>
-                  <input type="number" id="fee-pay-now" min="1" required placeholder="যেমন: 300" />
+                  <label for="fee-discount">ডিসকাউন্ট (৳)</label>
+                  <input type="number" id="fee-discount" min="0" value="0" placeholder="যেমন: 100" />
                 </div>
                 <div class="form-group">
-                  <label for="fee-method">পেমেন্ট মাধ্যম</label>
-                  <select id="fee-method">
-                    <option value="Cash">নগদ (Cash)</option>
-                    <option value="bKash">বিকাশ (bKash)</option>
-                    <option value="Nagad">নগদ (Nagad)</option>
-                    <option value="Bank">ব্যাংক</option>
-                  </select>
+                  <label for="fee-pay-now">এখন জমা দিচ্ছেন (৳) *</label>
+                  <input type="number" id="fee-pay-now" min="0" required placeholder="যেমন: 300" />
                 </div>
                 <div class="form-group">
                   <label for="fee-note">নোট (ঐচ্ছিক)</label>
@@ -643,6 +638,10 @@
           <div class="form-group">
             <label for="edit-ledger-monthly-fee">নির্ধারিত মাসিক বেতন (৳)</label>
             <input type="number" id="edit-ledger-monthly-fee" min="0" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-ledger-discount-amount">ডিসকাউন্ট (৳)</label>
+            <input type="number" id="edit-ledger-discount-amount" min="0" value="0" required />
           </div>
           <div class="form-group">
             <label for="edit-ledger-paid-amount">পরিশোধিত টাকা (৳) — বকেয়া করতে ০ দিন</label>

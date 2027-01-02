@@ -54,7 +54,7 @@ export function buildReceiptHtml(payment) {
         <div><span>শ্রেণি ও বিভাগ:</span> <strong>${escapeHtml(payment.classGroupLabel)}</strong></div>
         <div><span>বেতনের মাস:</span> <strong>${escapeHtml(formatMonthBn(payment.monthKey))}</strong></div>
         <div><span>অভিভাবকের ফোন:</span> <strong>${escapeHtml(payment.guardianPhone)}</strong></div>
-        <div><span>পেমেন্ট মাধ্যম:</span> <strong>${escapeHtml(payment.paymentMethod || 'Cash')}</strong></div>
+        <div><span>ডিসকাউন্ট:</span> <strong>${Number(payment.totalDiscountAfter ?? payment.discountNow ?? 0).toFixed(2)} ৳</strong></div>
       </div>
 
       <table class="receipt-table">
@@ -69,6 +69,14 @@ export function buildReceiptHtml(payment) {
             <td>নির্ধারিত মাসিক বেতন (${escapeHtml(formatMonthBn(payment.monthKey))})</td>
             <td style="text-align:right;">${Number(payment.monthlyFee).toFixed(2)} ৳</td>
           </tr>
+          ${
+            Number(payment.totalDiscountAfter ?? payment.discountNow ?? 0) > 0
+              ? `<tr>
+                  <td>ডিসকাউন্ট (Discount)</td>
+                  <td style="text-align:right;">- ${Number(payment.totalDiscountAfter ?? payment.discountNow ?? 0).toFixed(2)} ৳</td>
+                </tr>`
+              : ''
+          }
           <tr>
             <td>পূর্বে পরিশোধিত</td>
             <td style="text-align:right;">${Number(payment.previousPaid).toFixed(2)} ৳</td>
